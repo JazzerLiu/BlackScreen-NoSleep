@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.1.0)'
+        description: 'Release tag (e.g. v1.2.0)'
         required: true
-        default: 'v1.1.0'
+        default: 'v1.2.0'
 
 permissions:
   contents: write
@@ -52,14 +52,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: BlackScreen ${{ env.TAG }}
+          name: BlackScreen-NoSleep ${{ env.TAG }}
           generate_release_notes: true
           body: |
-            ### 下載與安裝
-            1. 下載下方 `BlackScreen-${{ env.TAG }}.zip` 並解壓縮至固定資料夾後執行 `BlackScreen.exe`。
-            2. 預設熱鍵 `Ctrl + Alt + F7`（可於系統匣右鍵自訂）。
+            ### Download & Usage (English)
+            1. Download `BlackScreen-${{ env.TAG }}.zip` below, extract to a permanent folder, and run `BlackScreen.exe`.
+            2. Default hotkey: `Ctrl + Alt + F7` (customizable from the system tray). UI automatically follows Windows language (English / Traditional Chinese) and can be switched manually in the tray `Language` menu.
 
-            ### SHA-256 校驗碼
+            ### 下載與安裝（繁體中文）
+            1. 下載下方 `BlackScreen-${{ env.TAG }}.zip` 並解壓縮至固定資料夾後執行 `BlackScreen.exe`。
+            2. 預設熱鍵 `Ctrl + Alt + F7`（可於系統匣右鍵自訂）；介面自動跟隨系統語系（英／繁中），亦可於系統匣 `語言 (Language)` 手動切換。
+
+            ### SHA-256 Checksums / 校驗碼
             - `BlackScreen.exe`: `${{ env.EXE_SHA256 }}`
             - `${{ env.ZIP_NAME }}`: `${{ env.ZIP_SHA256 }}`
           files: |
