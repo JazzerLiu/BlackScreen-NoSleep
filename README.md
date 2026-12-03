@@ -1,38 +1,84 @@
 # BlackScreenForWin11
 
-極輕量 Windows 10/11 雙螢幕純黑遮蔽與背光歸零工具（單一 `.exe`，零外部相依）。
+[English](#english) | [繁體中文](#繁體中文)
+
+---
+
+## English
+
+A lightweight (~40 KB), standalone, zero-dependency Windows 10/11 utility that blacks out all monitors and dims physical backlights to zero — without triggering Modern Standby (S0) sleep.
+
+Built specifically for **Modern Standby (S0 Low Power Idle)** devices (modern laptops, tablets, mini-PCs, and OEM desktops) that **cannot turn off displays independently without entering sleep, dropping network connections, locking the screen, or triggering Advanced Optimus / MUX GPU switching**. Also works seamlessly on legacy **S3** desktops (preventing DisplayPort disconnect window rearrangement and slow wake-up flicker).
+
+### Features
+* **Native Global Hotkey (`RegisterHotKey`)**: Uses zero persistent keyboard hooks (minimizing antivirus false positives). Default hotkey is **`Ctrl + Alt + F7`**, customizable anytime from the system tray.
+* **Multi-Monitor Blackout + Physical Backlight Dimming**:
+  * Per-Monitor DPI v2 aware (pixel-exact coverage across mixed scaling setups, covers taskbar, hides cursor).
+  * Automatically dims internal laptop panels to `0%` via **WMI** (`WmiMonitorBrightness`).
+  * Automatically dims external monitors to minimum brightness via **DDC/CI** (`dxva2.dll`).
+  * Background auto-detection on startup and display hotplug: unsupported options (e.g., WMI on desktops, or when no DDC/CI monitor is attached) are automatically grayed out with clear status tooltips while preserving your saved preferences.
+* **Optional Anti-Sleep Mode**: Check **"Keep Awake While Blacked Out" (`黑屏時防止睡眠`)** in the tray menu to hold `SetThreadExecutionState` during blackout and release it immediately on wake — no need to permanently disable Windows sleep settings.
+* **Crash / Force-Kill Brightness Recovery**: Atomically saves original brightness values to `%LOCALAPPDATA%\BlackScreenTool\recovery.dat` before dimming. If force-killed or interrupted, the next launch automatically restores your screen brightness.
+* **Hotplug & S0 Wake Protection**: Automatically rebuilds overlays on monitor hotplug/MUX switches, and automatically exits blackout with DDC/CI retry logic if the system wakes from sleep.
+
+### Usage
+1. Download the latest `BlackScreen-v*.zip` from [Releases](https://github.com/JazzerLiu/BlackScreenForWin11/releases).
+2. **Extract the ZIP to a permanent folder** (e.g., `C:\Tools\BlackScreen\`) before running `BlackScreen.exe`. Do **not** launch directly from inside a ZIP preview window if you plan to enable "Run at Startup".
+3. Press **`Ctrl + Alt + F7`** (or right-click the tray icon → `黑屏`) to black out all screens.
+4. **Wake up**: Press any key, click the mouse, or press the hotkey again to restore screens and brightness instantly.
+5. Right-click the tray icon to configure hotkey, anti-sleep, WMI/DDC-CI dimming toggles, and startup.
+
+### Notes
+* **Not a physical power-off**: This tool renders a pure black overlay and lowers hardware backlights to `0`. IPS panels may still emit a faint glow in pitch-dark rooms, in exchange for 100% no-sleep, no-disconnect, instant-wake stability.
+* **Elevated Windows (UIPI)**: Running as a standard user means global hotkeys may be blocked while an Administrator window (e.g., Task Manager) has focus; click the desktop or a normal window to trigger.
+
+### Uninstall
+1. Right-click the tray icon, uncheck `開機自動啟動` (Run at Startup), and click `退出` (Exit).
+2. Delete the extracted folder (`BlackScreen.exe`, `README.md`, `SHA256.txt`).
+3. *(Optional)* Delete registry key `HKCU\Software\BlackScreenTool` and folder `%LOCALAPPDATA%\BlackScreenTool`.
+
+### Checksum Verification
+Run `Get-FileHash .\BlackScreen.exe -Algorithm SHA256` in PowerShell and compare with the included `SHA256.txt`.
+
+---
+
+## 繁體中文
+
+極輕量（約 40 KB）Windows 10/11 多螢幕純黑遮蔽與背光歸零工具（單一 `.exe`，零外部相依）。
 
 專為採用 **Modern Standby（S0 新式待命）** 架構、**無法單獨關閉螢幕而不連帶進入睡眠／斷網** 的 Windows 10/11 機種（筆電、平板、迷你主機、部分品牌桌機）打造：一鍵讓所有螢幕瞬間變黑並將實體背光壓到最低，同時避免觸發系統睡眠、斷網、帳號鎖定或雙顯卡（Advanced Optimus / MUX）重切閃爍。傳統 S3 架構電腦亦可正常使用（並可避免 DisplayPort 斷訊造成的多螢幕視窗亂跑）。
 
-## 功能特色
+### 功能特色
 * **原生全域熱鍵（`RegisterHotKey`）**：不使用常駐鍵盤鉤子（大幅降低防毒誤報），預設熱鍵 **`Ctrl + Alt + F7`**，可從系統匣隨時自訂組合鍵。
-* **雙螢幕滿版純黑 + 實體背光歸零**：
+* **多螢幕滿版純黑 + 實體背光歸零**：
   * 支援 Per-Monitor DPI v2（雙螢幕不同縮放比依然精準滿版、覆蓋工作列、隱藏滑鼠游標）。
   * 透過 WMI 自動將筆電內建面板亮度降至 `0%`。
-  * 透過 DDC/CI（`dxva2.dll`）同步將外接螢幕實體背光降至最低（系統匣可自由勾選開關）。
+  * 透過 DDC/CI（`dxva2.dll`）同步將外接螢幕實體背光降至最低。
+  * 啟動與螢幕插拔時於背景自動偵測支援度：不支援的項目（如桌機無 WMI，或未接支援 DDC/CI 的螢幕）會自動反灰並提示原因，同時保留原本勾選偏好。
 * **可選防睡眠模式**：系統匣勾選 **「黑屏時防止睡眠」** 後，黑屏期間自動呼叫 `SetThreadExecutionState` 阻止螢幕關閉與系統睡眠，解除即釋放，無須永久更改 Windows 電源計畫。
 * **異常退出亮度救援**：進入黑屏前自動記錄原始亮度至 `%LOCALAPPDATA%\BlackScreenTool\recovery.dat`；即使在黑屏期間遭強制結束或斷電，下次啟動程式也會自動還原螢幕亮度。
 * **多螢幕熱插拔與 S0 喚醒保護**：黑屏期間螢幕熱插拔自動重對齊；若未勾選防睡眠且電腦進入睡眠，喚醒後自動解除黑屏並重試還原外接螢幕亮度。
 
-## 使用方式
-1. **請先將壓縮檔完整解壓縮到固定資料夾**（例如 `C:\Tools\BlackScreen\`）再雙擊執行 `BlackScreen.exe`；**切勿**直接在壓縮檔預覽視窗內點開，否則勾選「開機自動啟動」後重開機會因暫存路徑失效而無法啟動。
-2. 執行後程式會常駐於右下角系統匣，按 **`Ctrl + Alt + F7`**（或右鍵系統匣選「黑屏」）即可進入黑屏。
-3. **喚醒解除**：按任意鍵、點擊滑鼠、或再按一次熱鍵即可瞬間恢復畫面與原本亮度。
-4. 右鍵系統匣圖示可設定：
+### 使用方式
+1. 從 [Releases](https://github.com/JazzerLiu/BlackScreenForWin11/releases) 下載最新版本的 `BlackScreen-v*.zip`。
+2. **請先將壓縮檔完整解壓縮到固定資料夾**（例如 `C:\Tools\BlackScreen\`）再雙擊執行 `BlackScreen.exe`；**切勿**直接在壓縮檔預覽視窗內點開，否則勾選「開機自動啟動」後重開機會因暫存路徑失效而無法啟動。
+3. 執行後程式會常駐於右下角系統匣，按 **`Ctrl + Alt + F7`**（或右鍵系統匣選「黑屏」）即可進入黑屏。
+4. **喚醒解除**：按任意鍵、點擊滑鼠、或再按一次熱鍵即可瞬間恢復畫面與原本亮度。
+5. 右鍵系統匣圖示可設定：
    * `設定熱鍵...`：自訂任意 `Ctrl / Alt / Shift + 按鍵` 組合。
    * `黑屏時防止睡眠`：開／關防睡眠（自動記憶設定）。
    * `降低內建螢幕背光 (WMI)`：啟動與螢幕變動時自動偵測支援度；不支援的電腦（如桌機）會自動反灰並提示原因。
    * `降低外接螢幕背光 (DDC/CI)`：啟動與插拔外接螢幕時自動偵測支援度；無支援螢幕時自動反灰並提示，接上支援螢幕後自動恢復可用（保留原本勾選偏好）。
    * `開機自動啟動`：開／關登入自動啟動。
 
-## 注意事項
+### 注意事項
 * **非物理斷電**：本工具是「純黑畫面 + 實體背光降到 0」，IPS 面板在全暗環境下仍可能有極微弱底光，但可換取 100% 不斷網、不睡眠與零延遲秒醒。
 * **管理員視窗（UIPI）**：程式以一般使用者權限執行，若當下焦點在系統管理員視窗（如工作管理員），一般熱鍵可能被 Windows 安全機制略過，點擊桌面或一般視窗即可觸發。
 
-## 完整移除方式
+### 完整移除方式
 1. 於系統匣右鍵取消勾選 `開機自動啟動`，並點 `退出`。
 2. 刪除整個解壓縮資料夾（`BlackScreen.exe`、`README.md`、`SHA256.txt`）。
 3. （選用）刪除登錄檔設定機碼 `HKCU\Software\BlackScreenTool` 與暫存資料夾 `%LOCALAPPDATA%\BlackScreenTool`。
 
-## 檔案完整性核對
+### 檔案完整性核對
 可於 PowerShell 執行 `Get-FileHash .\BlackScreen.exe -Algorithm SHA256`，確認雜湊值與隨附之 `SHA256.txt` 一致。
