@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Management;
 using System.Reflection;
@@ -11,14 +12,148 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("BlackScreen")]
-[assembly: AssemblyDescription("Dual-monitor pure black overlay with WMI & DDC/CI backlight dimming (no Modern Standby sleep)")]
-[assembly: AssemblyProduct("BlackScreen")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyTitle("BlackScreen-NoSleep")]
+[assembly: AssemblyDescription("Multi-monitor pure black overlay with WMI & DDC/CI backlight dimming (no Modern Standby sleep)")]
+[assembly: AssemblyProduct("BlackScreen-NoSleep")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace BlackScreenTool
 {
+    internal enum UiLanguage
+    {
+        Auto = 0,
+        En = 1,
+        ZhTw = 2
+    }
+
+    internal static class Strings
+    {
+        private static volatile bool _isZhTw = DetectSystemZhTw();
+        public static UiLanguage CurrentMode { get; private set; }
+
+        static Strings()
+        {
+            CurrentMode = UiLanguage.Auto;
+        }
+
+        public static void SetMode(UiLanguage mode)
+        {
+            CurrentMode = mode;
+            if (mode == UiLanguage.ZhTw) _isZhTw = true;
+            else if (mode == UiLanguage.En) _isZhTw = false;
+            else _isZhTw = DetectSystemZhTw();
+        }
+
+        public static UiLanguage ParseMode(string value)
+        {
+            if (string.Equals(value, "en", StringComparison.OrdinalIgnoreCase)) return UiLanguage.En;
+            if (string.Equals(value, "zh-TW", StringComparison.OrdinalIgnoreCase)) return UiLanguage.ZhTw;
+            return UiLanguage.Auto;
+        }
+
+        public static string SerializeMode(UiLanguage mode)
+        {
+            if (mode == UiLanguage.En) return "en";
+            if (mode == UiLanguage.ZhTw) return "zh-TW";
+            return "auto";
+        }
+
+        private static bool DetectSystemZhTw()
+        {
+            try
+            {
+                string name = CultureInfo.CurrentUICulture.Name;
+                if (string.IsNullOrEmpty(name)) return false;
+                return name.StartsWith("zh-TW", StringComparison.OrdinalIgnoreCase) ||
+                       name.StartsWith("zh-HK", StringComparison.OrdinalIgnoreCase) ||
+                       name.StartsWith("zh-MO", StringComparison.OrdinalIgnoreCase) ||
+                       name.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string T(string en, string zh)
+        {
+            return _isZhTw ? zh : en;
+        }
+
+        // Tray menu
+        public static string MenuBlackout(string hk) { return T("Black Screen (" + hk + ")", "黑屏 (" + hk + ")"); }
+        public static string MenuSetHotkey { get { return T("Set Hotkey...", "設定熱鍵..."); } }
+        public static string MenuKeepAwake { get { return T("Keep Awake While Blacked Out", "黑屏時防止睡眠"); } }
+        public static string MenuRunAtStartup { get { return T("Run at Startup", "開機自動啟動"); } }
+        public static string MenuLanguage { get { return T("Language", "語言 (Language)"); } }
+        public static string MenuLangAuto { get { return T("Auto (System)", "自動 (跟隨系統)"); } }
+        public static string MenuLangEn { get { return "English"; } }
+        public static string MenuLangZhTw { get { return "繁體中文"; } }
+        public static string MenuExit { get { return T("Exit", "退出"); } }
+
+        // Capability items
+        public static string WmiProbing { get { return T("Dim Internal Display (WMI - Detecting...)", "降低內建螢幕背光 (WMI - 偵測中...)"); } }
+        public static string WmiSupported { get { return T("Dim Internal Display (WMI)", "降低內建螢幕背光 (WMI)"); } }
+        public static string WmiUnsupported { get { return T("Dim Internal Display (WMI - Not Supported)", "降低內建螢幕背光 (WMI - 不支援)"); } }
+        public static string WmiTipProbing { get { return T("Detecting WMI backlight support...", "正在偵測系統 WMI 亮度支援..."); } }
+        public static string WmiTipSupported { get { return T("WMI internal panel backlight control detected.", "已偵測到支援 WMI 背光控制（筆電內建面板）"); } }
+        public static string WmiTipUnsupported { get { return T("WMI backlight interface not available (e.g. desktop or dGPU-only mode).", "此電腦未提供 WMI 內建螢幕背光介面（如桌機或獨顯直連模式）"); } }
+
+        public static string DdcProbing { get { return T("Dim External Monitors (DDC/CI - Detecting...)", "降低外接螢幕背光 (DDC/CI - 偵測中...)"); } }
+        public static string DdcSupported { get { return T("Dim External Monitors (DDC/CI)", "降低外接螢幕背光 (DDC/CI)"); } }
+        public static string DdcUnsupported { get { return T("Dim External Monitors (DDC/CI - None Found)", "降低外接螢幕背光 (DDC/CI - 無支援螢幕)"); } }
+        public static string DdcTipProbing { get { return T("Detecting DDC/CI monitor support...", "正在偵測外接螢幕 DDC/CI 支援..."); } }
+        public static string DdcTipSupported(string[] names) { return T("DDC/CI supported: " + string.Join(", ", names), "已偵測到支援 DDC/CI：" + string.Join(", ", names)); }
+        public static string DdcTipUnsupported { get { return T("No DDC/CI-capable external monitor detected (check monitor OSD settings).", "目前未偵測到支援 DDC/CI 的外接螢幕（請確認螢幕 OSD 已開啟 DDC/CI）"); } }
+        public static string GenericExternalMonitor { get { return T("External Monitor", "外接螢幕"); } }
+
+        // Status & tooltip
+        public static string StatusPrefix(string status) { return T("Status: " + status, "狀態：" + status); }
+        public static string StatusOk { get { return T("OK", "正常"); } }
+        public static string StatusHotkeyConflict { get { return T("Hotkey conflict (please change)", "熱鍵衝突（請重設）"); } }
+        public static string TrayTooltip(string hk, bool keepAwake)
+        {
+            string tip = T(
+                "BlackScreen (" + hk + " | Awake:" + (keepAwake ? "On" : "Off") + ")",
+                "BlackScreen (" + hk + " | 防睡眠:" + (keepAwake ? "開" : "關") + ")");
+            return tip.Length > 63 ? tip.Substring(0, 63) : tip;
+        }
+
+        // Balloons
+        public static string BalloonHotkeyTitle { get { return T("BlackScreen Hotkey Unavailable", "BlackScreen 熱鍵已被佔用"); } }
+        public static string BalloonHotkeyBody(string hk, int err)
+        {
+            return T(
+                "Could not register " + hk + " (err=" + err + "). Right-click the tray icon -> Set Hotkey to choose another.",
+                "無法註冊 " + hk + " (err=" + err + ")，請於系統匣右鍵點「設定熱鍵」更換。");
+        }
+        public static string BalloonRecoveryTitle { get { return T("BlackScreen Brightness Recovered", "BlackScreen 亮度救援"); } }
+        public static string BalloonRecoveryBody { get { return T("Detected an unexpected exit; screen brightness has been restored.", "偵測到上次異常結束，已自動還原螢幕亮度。"); } }
+
+        // Errors
+        public static string ErrShutdownRestore(string msg) { return T("Shutdown restore error: " + msg, "退出還原異常: " + msg); }
+        public static string ErrWmiDim(string msg) { return T("WMI dim failed: " + msg, "WMI 調暗失敗: " + msg); }
+        public static string ErrWmiRestore(string msg) { return T("WMI restore failed: " + msg, "WMI 還原失敗: " + msg); }
+        public static string ErrDdcDim(int err) { return T("DDC/CI dim failed (err=" + err + ")", "DDC/CI 調暗失敗 (err=" + err + ")"); }
+        public static string ErrDdcDimEx(string msg) { return T("DDC/CI dim error: " + msg, "DDC/CI 調暗異常: " + msg); }
+        public static string ErrDdcRestore(int err) { return T("DDC/CI restore failed (err=" + err + ")", "DDC/CI 還原失敗 (err=" + err + ")"); }
+        public static string ErrDdcRestoreEx(string msg) { return T("DDC/CI restore error: " + msg, "DDC/CI 還原異常: " + msg); }
+        public static string ErrDdcRetryFailed { get { return T("External monitor DDC/CI restore failed after retries", "外接螢幕 DDC/CI 還原重試後仍失敗"); } }
+
+        // HotkeyDialog
+        public static string DlgTitle { get { return T("Set Black Screen Hotkey", "設定黑屏熱鍵"); } }
+        public static string DlgPrompt { get { return T("Press a key combination (must include Ctrl / Alt / Shift):", "請直接按下想要的組合鍵（需包含 Ctrl / Alt / Shift）："); } }
+        public static string DlgDefaultHint { get { return T("Default: Ctrl + Alt + F7", "預設值：Ctrl + Alt + F7"); } }
+        public static string DlgDefaultSelected { get { return T("Default selected. Click OK to apply.", "已選取預設熱鍵，按「確定」套用"); } }
+        public static string DlgHotkeyInUse { get { return T("Hotkey is already in use by another app. Try another.", "此熱鍵已被其他程式佔用，請換一組組合鍵"); } }
+        public static string DlgModifierRequired { get { return T("Include at least one modifier (Ctrl / Alt / Shift).", "請至少搭配一個修飾鍵（Ctrl / Alt / Shift）"); } }
+        public static string DlgApplyHint { get { return T("Click OK to apply this hotkey.", "按「確定」套用此熱鍵"); } }
+        public static string DlgReset { get { return T("Reset", "重設預設"); } }
+        public static string DlgOk { get { return T("OK", "確定"); } }
+        public static string DlgCancel { get { return T("Cancel", "取消"); } }
+    }
+
     internal static class NativeMethods
     {
         public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
@@ -171,7 +306,7 @@ namespace BlackScreenTool
             "BlackScreenTool");
         private static readonly string RecoveryFilePath = Path.Combine(RecoveryDir, "recovery.dat");
 
-        // Short lock: only guards _desiredDimmed, _desiredDimDdc, _generation, _stopping, _lastStatus
+        // Short lock: only guards state fields (never held during WMI/DDC-CI I/O)
         private readonly object _stateLock = new object();
         // I/O lock: only guards _wmiSaved, _ddcSaved, _currentlyDimmed, recovery file, and WMI/DDC-CI calls
         // Strict lock order: _ioLock -> _stateLock (never reversed)
@@ -194,11 +329,11 @@ namespace BlackScreenTool
         private string[] _ddcMonitorNames = new string[0];
         private bool _stopping = false;
         private bool _disposed = false;
-        private string _lastStatus = "正常";
+        private string _lastError = null;
 
-        public string LastStatus
+        public string LastError
         {
-            get { lock (_stateLock) { return _lastStatus; } }
+            get { lock (_stateLock) { return _lastError; } }
         }
 
         public void GetCapabilities(out bool probeCompleted, out bool wmiSupported, out string[] ddcMonitorNames)
@@ -221,11 +356,11 @@ namespace BlackScreenTool
             try { _signal.Set(); } catch (ObjectDisposedException) { }
         }
 
-        private void SetStatus(string status)
+        private void SetError(string err)
         {
             lock (_stateLock)
             {
-                _lastStatus = status;
+                _lastError = err;
             }
         }
 
@@ -239,7 +374,6 @@ namespace BlackScreenTool
             _worker.Start();
         }
 
-        // Called on startup: if a previous instance was force-killed while dimmed, recover saved brightness
         public bool RecoverFromCrashIfNeeded()
         {
             bool loaded = false;
@@ -306,7 +440,7 @@ namespace BlackScreenTool
                 }
                 catch (Exception ex)
                 {
-                    SetStatus("退出還原異常: " + ex.Message);
+                    SetError(Strings.ErrShutdownRestore(ex.Message));
                 }
             }
         }
@@ -379,7 +513,6 @@ namespace BlackScreenTool
             {
                 if (_currentlyDimmed) return;
 
-                // 1. Read-only probe for WMI internal brightness
                 try
                 {
                     using (var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT Active FROM WmiMonitorBrightness WHERE Active = True"))
@@ -400,7 +533,6 @@ namespace BlackScreenTool
                     wmiOk = false;
                 }
 
-                // 2. Read-only probe for DDC/CI external monitors
                 try
                 {
                     NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref NativeMethods.RECT rect, IntPtr data) =>
@@ -419,7 +551,7 @@ namespace BlackScreenTool
                                         if (NativeMethods.GetMonitorBrightness(pms[i].hPhysicalMonitor, out minB, out curB, out maxB))
                                         {
                                             string desc = (pms[i].szPhysicalMonitorDescription ?? string.Empty).Trim();
-                                            if (string.IsNullOrEmpty(desc)) desc = "外接螢幕";
+                                            if (string.IsNullOrEmpty(desc)) desc = Strings.GenericExternalMonitor;
                                             ddcNames.Add(desc);
                                         }
                                     }
@@ -458,7 +590,6 @@ namespace BlackScreenTool
             {
                 if (_currentlyDimmed || IsStale(gen)) return;
 
-                // 1. Read and dim internal laptop panel via WMI (if enabled)
                 if (dimInternalWmi)
                 {
                     try
@@ -488,8 +619,8 @@ namespace BlackScreenTool
                     }
                     catch (Exception ex)
                     {
-                        string msg = "WMI 調暗失敗: " + ex.Message;
-                        SetStatus(msg);
+                        string msg = Strings.ErrWmiDim(ex.Message);
+                        SetError(msg);
                         Trace.WriteLine(msg);
                     }
                 }
@@ -501,7 +632,6 @@ namespace BlackScreenTool
                     return;
                 }
 
-                // 2. Read and dim external monitors via DDC/CI (if enabled)
                 if (dimExternalDdc)
                 {
                     try
@@ -551,8 +681,8 @@ namespace BlackScreenTool
 
                                                 if (!NativeMethods.SetMonitorBrightness(pms[i].hPhysicalMonitor, minB))
                                                 {
-                                                    string msg = "DDC/CI 調暗失敗 (err=" + Marshal.GetLastWin32Error() + ")";
-                                                    SetStatus(msg);
+                                                    string msg = Strings.ErrDdcDim(Marshal.GetLastWin32Error());
+                                                    SetError(msg);
                                                     Trace.WriteLine(msg);
                                                 }
                                             }
@@ -569,8 +699,8 @@ namespace BlackScreenTool
                     }
                     catch (Exception ex)
                     {
-                        string msg = "DDC/CI 調暗異常: " + ex.Message;
-                        SetStatus(msg);
+                        string msg = Strings.ErrDdcDimEx(ex.Message);
+                        SetError(msg);
                         Trace.WriteLine(msg);
                     }
                 }
@@ -586,7 +716,7 @@ namespace BlackScreenTool
                 }
 
                 _currentlyDimmed = true;
-                SetStatus("正常");
+                SetError(null);
             }
         }
 
@@ -608,7 +738,6 @@ namespace BlackScreenTool
                 }
             }
 
-            // Retry failed DDC/CI restores (e.g. external monitor relinking after S0 wake)
             for (int attempt = 0; ddcPending && attempt < RetryDelaysMs.Length; attempt++)
             {
                 if (IsStale(gen)) return;
@@ -643,12 +772,12 @@ namespace BlackScreenTool
 
             if (!ddcPending)
             {
-                SetStatus("正常");
+                SetError(null);
             }
             else
             {
-                string msg = "外接螢幕 DDC/CI 還原重試後仍失敗";
-                SetStatus(msg);
+                string msg = Strings.ErrDdcRetryFailed;
+                SetError(msg);
                 Trace.WriteLine(msg);
             }
         }
@@ -666,8 +795,8 @@ namespace BlackScreenTool
                 catch (Exception ex)
                 {
                     remaining[kv.Key] = kv.Value;
-                    string msg = "WMI 還原失敗: " + ex.Message;
-                    SetStatus(msg);
+                    string msg = Strings.ErrWmiRestore(ex.Message);
+                    SetError(msg);
                     Trace.WriteLine(msg);
                 }
             }
@@ -736,8 +865,8 @@ namespace BlackScreenTool
                                         }
                                         else
                                         {
-                                            string msg = "DDC/CI 還原失敗 (err=" + Marshal.GetLastWin32Error() + ")";
-                                            SetStatus(msg);
+                                            string msg = Strings.ErrDdcRestore(Marshal.GetLastWin32Error());
+                                            SetError(msg);
                                             Trace.WriteLine(msg);
                                         }
                                     }
@@ -754,8 +883,8 @@ namespace BlackScreenTool
             }
             catch (Exception ex)
             {
-                string msg = "DDC/CI 還原異常: " + ex.Message;
-                SetStatus(msg);
+                string msg = Strings.ErrDdcRestoreEx(ex.Message);
+                SetError(msg);
                 Trace.WriteLine(msg);
             }
 
@@ -1056,7 +1185,6 @@ namespace BlackScreenTool
         {
             if (m.Msg == NativeMethods.WM_KEYDOWN || m.Msg == NativeMethods.WM_SYSKEYDOWN)
             {
-                // Ignore auto-repeat keystrokes (bit 30 of lParam) so holding the trigger hotkey never self-wakes
                 if ((m.LParam.ToInt64() & 0x40000000L) != 0)
                 {
                     return;
@@ -1092,19 +1220,19 @@ namespace BlackScreenTool
             SelectedKey = currentKey;
             _tryApply = tryApply;
 
-            Text = "設定黑屏熱鍵";
+            Text = Strings.DlgTitle;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(340, 155);
+            ClientSize = new Size(360, 155);
             KeyPreview = true;
 
             var lbl = new Label
             {
-                Text = "請直接按下想要的組合鍵（需包含 Ctrl / Alt / Shift）：",
+                Text = Strings.DlgPrompt,
                 Location = new Point(14, 14),
-                Size = new Size(312, 22)
+                Size = new Size(332, 22)
             };
 
             _previewFont = new Font("Segoe UI", 11f, FontStyle.Bold);
@@ -1114,21 +1242,21 @@ namespace BlackScreenTool
                 TextAlign = HorizontalAlignment.Center,
                 Font = _previewFont,
                 Location = new Point(14, 42),
-                Size = new Size(312, 30),
+                Size = new Size(332, 30),
                 Text = HotkeyFormatter.Format(SelectedModifiers, SelectedKey)
             };
 
             _hintLabel = new Label
             {
-                Text = "預設值：Ctrl + Alt + F7",
+                Text = Strings.DlgDefaultHint,
                 ForeColor = Color.DimGray,
                 Location = new Point(14, 78),
-                Size = new Size(312, 20)
+                Size = new Size(332, 20)
             };
 
             var btnReset = new Button
             {
-                Text = "重設預設",
+                Text = Strings.DlgReset,
                 Location = new Point(14, 112),
                 Size = new Size(88, 28)
             };
@@ -1138,13 +1266,13 @@ namespace BlackScreenTool
                 SelectedKey = Keys.F7;
                 _previewBox.Text = HotkeyFormatter.Format(SelectedModifiers, SelectedKey);
                 _hintLabel.ForeColor = Color.DimGray;
-                _hintLabel.Text = "已選取預設熱鍵，按「確定」套用";
+                _hintLabel.Text = Strings.DlgDefaultSelected;
             };
 
             var btnOk = new Button
             {
-                Text = "確定",
-                Location = new Point(164, 112),
+                Text = Strings.DlgOk,
+                Location = new Point(184, 112),
                 Size = new Size(76, 28)
             };
             btnOk.Click += (s, e) =>
@@ -1152,7 +1280,7 @@ namespace BlackScreenTool
                 if (_tryApply != null && !_tryApply(SelectedModifiers, SelectedKey))
                 {
                     _hintLabel.ForeColor = Color.Firebrick;
-                    _hintLabel.Text = "此熱鍵已被其他程式佔用，請換一組組合鍵";
+                    _hintLabel.Text = Strings.DlgHotkeyInUse;
                     return;
                 }
                 DialogResult = DialogResult.OK;
@@ -1161,9 +1289,9 @@ namespace BlackScreenTool
 
             var btnCancel = new Button
             {
-                Text = "取消",
+                Text = Strings.DlgCancel,
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(250, 112),
+                Location = new Point(270, 112),
                 Size = new Size(76, 28)
             };
 
@@ -1195,7 +1323,6 @@ namespace BlackScreenTool
                 }
             }
 
-            // Ignore standalone modifier presses
             if (keyCode == Keys.ControlKey || keyCode == Keys.ShiftKey || keyCode == Keys.Menu ||
                 keyCode == Keys.LControlKey || keyCode == Keys.RControlKey ||
                 keyCode == Keys.LShiftKey || keyCode == Keys.RShiftKey ||
@@ -1213,7 +1340,7 @@ namespace BlackScreenTool
             if (mods == 0)
             {
                 _hintLabel.ForeColor = Color.Firebrick;
-                _hintLabel.Text = "請至少搭配一個修飾鍵（Ctrl / Alt / Shift）";
+                _hintLabel.Text = Strings.DlgModifierRequired;
                 return true;
             }
 
@@ -1221,7 +1348,7 @@ namespace BlackScreenTool
             SelectedKey = keyCode;
             _previewBox.Text = HotkeyFormatter.Format(SelectedModifiers, SelectedKey);
             _hintLabel.ForeColor = Color.DimGray;
-            _hintLabel.Text = "按「確定」套用此熱鍵";
+            _hintLabel.Text = Strings.DlgApplyHint;
             return true;
         }
 
@@ -1244,6 +1371,7 @@ namespace BlackScreenTool
         private const string DimExternalDdcRegValue = "DimExternalDdc";
         private const string HotkeyModifiersRegValue = "HotkeyModifiers";
         private const string HotkeyKeyRegValue = "HotkeyKey";
+        private const string LanguageRegValue = "Language";
         private const string StartupAppName = "BlackScreenTool";
         private const int WakeGraceMs = 350;
 
@@ -1253,11 +1381,17 @@ namespace BlackScreenTool
         private readonly NotifyIcon _trayIcon;
         private readonly ContextMenuStrip _trayMenu;
         private readonly ToolStripMenuItem _blackoutItem;
+        private readonly ToolStripMenuItem _setHotkeyItem;
         private readonly ToolStripMenuItem _keepAwakeItem;
         private readonly ToolStripMenuItem _dimInternalWmiItem;
         private readonly ToolStripMenuItem _dimExternalDdcItem;
         private readonly ToolStripMenuItem _startupItem;
+        private readonly ToolStripMenuItem _languageMenu;
+        private readonly ToolStripMenuItem _langAutoItem;
+        private readonly ToolStripMenuItem _langEnItem;
+        private readonly ToolStripMenuItem _langZhTwItem;
         private readonly ToolStripMenuItem _statusItem;
+        private readonly ToolStripMenuItem _exitItem;
         private readonly BrightnessController _brightness = new BrightnessController();
         private readonly List<Form> _blackForms = new List<Form>();
         private readonly IntPtr _blankCursorHandle;
@@ -1284,6 +1418,8 @@ namespace BlackScreenTool
             _invoker = new Control();
             _invoker.CreateControl();
 
+            Strings.SetMode(LoadLanguageSetting());
+
             _blankCursor = CreateBlankCursor(out _blankCursorHandle);
             _appIcon = LoadAppIcon();
             _keepAwakeEnabled = LoadBoolSetting(KeepAwakeRegValue, true);
@@ -1293,33 +1429,40 @@ namespace BlackScreenTool
 
             _trayMenu = new ContextMenuStrip { ShowItemToolTips = true };
             _blackoutItem = new ToolStripMenuItem("", null, (s, e) => EnterBlackScreen(_keepAwakeEnabled));
-            var itemSetHotkey = new ToolStripMenuItem("設定熱鍵...", null, OnOpenHotkeyDialog);
-            _keepAwakeItem = new ToolStripMenuItem("黑屏時防止睡眠", null, OnToggleKeepAwake);
-            _keepAwakeItem.Checked = _keepAwakeEnabled;
-            _dimInternalWmiItem = new ToolStripMenuItem("降低內建螢幕背光 (WMI - 偵測中...)", null, OnToggleDimInternalWmi) { Enabled = false };
-            _dimExternalDdcItem = new ToolStripMenuItem("降低外接螢幕背光 (DDC/CI - 偵測中...)", null, OnToggleDimExternalDdc) { Enabled = false };
-            _startupItem = new ToolStripMenuItem("開機自動啟動", null, OnToggleStartup);
-            _startupItem.Checked = IsStartupEnabled();
-            _statusItem = new ToolStripMenuItem("狀態：正常") { Enabled = false };
-            var itemExit = new ToolStripMenuItem("退出", null, (s, e) => ExitThread());
+            _setHotkeyItem = new ToolStripMenuItem("", null, OnOpenHotkeyDialog);
+            _keepAwakeItem = new ToolStripMenuItem("", null, OnToggleKeepAwake) { Checked = _keepAwakeEnabled };
+            _dimInternalWmiItem = new ToolStripMenuItem("", null, OnToggleDimInternalWmi) { Enabled = false };
+            _dimExternalDdcItem = new ToolStripMenuItem("", null, OnToggleDimExternalDdc) { Enabled = false };
+            _startupItem = new ToolStripMenuItem("", null, OnToggleStartup) { Checked = IsStartupEnabled() };
+
+            _langAutoItem = new ToolStripMenuItem("", null, (s, e) => OnSelectLanguage(UiLanguage.Auto));
+            _langEnItem = new ToolStripMenuItem(Strings.MenuLangEn, null, (s, e) => OnSelectLanguage(UiLanguage.En));
+            _langZhTwItem = new ToolStripMenuItem(Strings.MenuLangZhTw, null, (s, e) => OnSelectLanguage(UiLanguage.ZhTw));
+            _languageMenu = new ToolStripMenuItem("");
+            _languageMenu.DropDownItems.Add(_langAutoItem);
+            _languageMenu.DropDownItems.Add(_langEnItem);
+            _languageMenu.DropDownItems.Add(_langZhTwItem);
+
+            _statusItem = new ToolStripMenuItem("") { Enabled = false };
+            _exitItem = new ToolStripMenuItem("", null, (s, e) => ExitThread());
 
             _trayMenu.Items.Add(_blackoutItem);
-            _trayMenu.Items.Add(itemSetHotkey);
+            _trayMenu.Items.Add(_setHotkeyItem);
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_keepAwakeItem);
             _trayMenu.Items.Add(_dimInternalWmiItem);
             _trayMenu.Items.Add(_dimExternalDdcItem);
             _trayMenu.Items.Add(_startupItem);
+            _trayMenu.Items.Add(_languageMenu);
             _trayMenu.Items.Add(_statusItem);
             _trayMenu.Items.Add(new ToolStripSeparator());
-            _trayMenu.Items.Add(itemExit);
+            _trayMenu.Items.Add(_exitItem);
             _trayMenu.Opening += (s, e) =>
             {
                 _keepAwakeItem.Checked = _keepAwakeEnabled;
                 RefreshCapabilityMenuItems();
                 _startupItem.Checked = IsStartupEnabled();
-                string st = !_hotkeyRegistered ? "熱鍵衝突（請重設）" : _brightness.LastStatus;
-                _statusItem.Text = "狀態：" + st;
+                RefreshStatusItem();
             };
 
             _trayIcon = new NotifyIcon
@@ -1333,25 +1476,63 @@ namespace BlackScreenTool
 
             int err;
             _hotkeyRegistered = _messageWindow.RegisterAppHotkey(_hotkeyModifiers, _hotkeyKey, out err);
-            UpdateTrayLabels();
+            ApplyLanguage();
 
             if (!_hotkeyRegistered)
             {
                 string hkText = HotkeyFormatter.Format(_hotkeyModifiers, _hotkeyKey);
-                _trayIcon.ShowBalloonTip(5000, "BlackScreen 熱鍵已被佔用", "無法註冊 " + hkText + " (err=" + err + ")，請於系統匣右鍵點「設定熱鍵」更換。", ToolTipIcon.Warning);
+                _trayIcon.ShowBalloonTip(5000, Strings.BalloonHotkeyTitle, Strings.BalloonHotkeyBody(hkText, err), ToolTipIcon.Warning);
             }
 
             if (_brightness.RecoverFromCrashIfNeeded())
             {
-                _trayIcon.ShowBalloonTip(4000, "BlackScreen 亮度救援", "偵測到上次異常結束，已自動還原螢幕亮度。", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(4000, Strings.BalloonRecoveryTitle, Strings.BalloonRecoveryBody, ToolTipIcon.Info);
             }
 
-            // Probe WMI and DDC/CI capabilities asynchronously on startup
             _brightness.ProbeCapabilitiesAsync();
 
             SystemEvents.SessionEnding += OnSessionEnding;
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        }
+
+        private void OnSelectLanguage(UiLanguage mode)
+        {
+            Strings.SetMode(mode);
+            SaveLanguageSetting(mode);
+            ApplyLanguage();
+        }
+
+        private void ApplyLanguage()
+        {
+            _setHotkeyItem.Text = Strings.MenuSetHotkey;
+            _keepAwakeItem.Text = Strings.MenuKeepAwake;
+            _startupItem.Text = Strings.MenuRunAtStartup;
+            _languageMenu.Text = Strings.MenuLanguage;
+            _langAutoItem.Text = Strings.MenuLangAuto;
+            _langAutoItem.Checked = (Strings.CurrentMode == UiLanguage.Auto);
+            _langEnItem.Checked = (Strings.CurrentMode == UiLanguage.En);
+            _langZhTwItem.Checked = (Strings.CurrentMode == UiLanguage.ZhTw);
+            _exitItem.Text = Strings.MenuExit;
+
+            UpdateTrayLabels();
+            RefreshCapabilityMenuItems();
+            RefreshStatusItem();
+        }
+
+        private void RefreshStatusItem()
+        {
+            string st;
+            if (!_hotkeyRegistered)
+            {
+                st = Strings.StatusHotkeyConflict;
+            }
+            else
+            {
+                string err = _brightness.LastError;
+                st = string.IsNullOrEmpty(err) ? Strings.StatusOk : err;
+            }
+            _statusItem.Text = Strings.StatusPrefix(st);
         }
 
         private void OnHotkeyPressed()
@@ -1646,60 +1827,85 @@ namespace BlackScreenTool
 
             if (!probed)
             {
-                _dimInternalWmiItem.Text = "降低內建螢幕背光 (WMI - 偵測中...)";
+                _dimInternalWmiItem.Text = Strings.WmiProbing;
                 _dimInternalWmiItem.Enabled = false;
                 _dimInternalWmiItem.Checked = false;
-                _dimInternalWmiItem.ToolTipText = "正在偵測系統 WMI 亮度支援...";
+                _dimInternalWmiItem.ToolTipText = Strings.WmiTipProbing;
 
-                _dimExternalDdcItem.Text = "降低外接螢幕背光 (DDC/CI - 偵測中...)";
+                _dimExternalDdcItem.Text = Strings.DdcProbing;
                 _dimExternalDdcItem.Enabled = false;
                 _dimExternalDdcItem.Checked = false;
-                _dimExternalDdcItem.ToolTipText = "正在偵測外接螢幕 DDC/CI 支援...";
+                _dimExternalDdcItem.ToolTipText = Strings.DdcTipProbing;
                 return;
             }
 
             if (wmiSupported)
             {
-                _dimInternalWmiItem.Text = "降低內建螢幕背光 (WMI)";
+                _dimInternalWmiItem.Text = Strings.WmiSupported;
                 _dimInternalWmiItem.Enabled = true;
                 _dimInternalWmiItem.Checked = _dimInternalWmiEnabled;
-                _dimInternalWmiItem.ToolTipText = "已偵測到支援 WMI 背光控制（筆電內建面板）";
+                _dimInternalWmiItem.ToolTipText = Strings.WmiTipSupported;
             }
             else
             {
-                _dimInternalWmiItem.Text = "降低內建螢幕背光 (WMI - 不支援)";
+                _dimInternalWmiItem.Text = Strings.WmiUnsupported;
                 _dimInternalWmiItem.Enabled = false;
                 _dimInternalWmiItem.Checked = false;
-                _dimInternalWmiItem.ToolTipText = "此電腦未提供 WMI 內建螢幕背光介面（如桌機或獨顯直連模式）";
+                _dimInternalWmiItem.ToolTipText = Strings.WmiTipUnsupported;
             }
 
             if (ddcNames != null && ddcNames.Length > 0)
             {
-                _dimExternalDdcItem.Text = "降低外接螢幕背光 (DDC/CI)";
+                _dimExternalDdcItem.Text = Strings.DdcSupported;
                 _dimExternalDdcItem.Enabled = true;
                 _dimExternalDdcItem.Checked = _dimExternalDdcEnabled;
-                _dimExternalDdcItem.ToolTipText = "已偵測到支援 DDC/CI：" + string.Join(", ", ddcNames);
+                _dimExternalDdcItem.ToolTipText = Strings.DdcTipSupported(ddcNames);
             }
             else
             {
-                _dimExternalDdcItem.Text = "降低外接螢幕背光 (DDC/CI - 無支援螢幕)";
+                _dimExternalDdcItem.Text = Strings.DdcUnsupported;
                 _dimExternalDdcItem.Enabled = false;
                 _dimExternalDdcItem.Checked = false;
-                _dimExternalDdcItem.ToolTipText = "目前未偵測到支援 DDC/CI 的外接螢幕（請確認螢幕 OSD 已開啟 DDC/CI）";
+                _dimExternalDdcItem.ToolTipText = Strings.DdcTipUnsupported;
             }
         }
 
         private void UpdateTrayLabels()
         {
             string hk = HotkeyFormatter.Format(_hotkeyModifiers, _hotkeyKey);
-            _blackoutItem.Text = "黑屏 (" + hk + ")";
+            _blackoutItem.Text = Strings.MenuBlackout(hk);
+            _trayIcon.Text = Strings.TrayTooltip(hk, _keepAwakeEnabled);
+        }
 
-            string tip = "BlackScreen (" + hk + " | 防睡眠:" + (_keepAwakeEnabled ? "開" : "關") + ")";
-            if (tip.Length > 63)
+        private static UiLanguage LoadLanguageSetting()
+        {
+            try
             {
-                tip = tip.Substring(0, 63);
+                using (var key = Registry.CurrentUser.OpenSubKey(SettingsRegPath, false))
+                {
+                    if (key == null) return UiLanguage.Auto;
+                    return Strings.ParseMode(Convert.ToString(key.GetValue(LanguageRegValue)));
+                }
             }
-            _trayIcon.Text = tip;
+            catch
+            {
+                return UiLanguage.Auto;
+            }
+        }
+
+        private static void SaveLanguageSetting(UiLanguage mode)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(SettingsRegPath))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue(LanguageRegValue, Strings.SerializeMode(mode), RegistryValueKind.String);
+                    }
+                }
+            }
+            catch { }
         }
 
         private static bool LoadBoolSetting(string valueName, bool defaultValue)

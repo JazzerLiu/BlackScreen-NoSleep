@@ -19,6 +19,7 @@ Built specifically for **Modern Standby (S0 Low Power Idle)** devices (modern la
   * Background auto-detection on startup and display hotplug: unsupported options (e.g., WMI on desktops, or when no DDC/CI monitor is attached) are automatically grayed out with clear status tooltips while preserving your saved preferences.
 * **Optional Anti-Sleep Mode**: Check **"Keep Awake While Blacked Out" (`黑屏時防止睡眠`)** in the tray menu to hold `SetThreadExecutionState` during blackout and release it immediately on wake — no need to permanently disable Windows sleep settings.
 * **Crash / Force-Kill Brightness Recovery**: Atomically saves original brightness values to `%LOCALAPPDATA%\BlackScreenTool\recovery.dat` before dimming. If force-killed or interrupted, the next launch automatically restores your screen brightness.
+* **Bilingual UI (English / 繁體中文)**: Automatically follows Windows UI language (Traditional Chinese for `zh-TW/HK/MO/Hant`, English for all other locales), with manual switching anytime via the tray `Language` submenu.
 * **Hotplug & S0 Wake Protection**: Automatically rebuilds overlays on monitor hotplug/MUX switches, and automatically exits blackout with DDC/CI retry logic if the system wakes from sleep.
 
 ### Usage
@@ -57,6 +58,7 @@ Run `Get-FileHash .\BlackScreen.exe -Algorithm SHA256` in PowerShell and compare
   * 啟動與螢幕插拔時於背景自動偵測支援度：不支援的項目（如桌機無 WMI，或未接支援 DDC/CI 的螢幕）會自動反灰並提示原因，同時保留原本勾選偏好。
 * **可選防睡眠模式**：系統匣勾選 **「黑屏時防止睡眠」** 後，黑屏期間自動呼叫 `SetThreadExecutionState` 阻止螢幕關閉與系統睡眠，解除即釋放，無須永久更改 Windows 電源計畫。
 * **異常退出亮度救援**：進入黑屏前自動記錄原始亮度至 `%LOCALAPPDATA%\BlackScreenTool\recovery.dat`；即使在黑屏期間遭強制結束或斷電，下次啟動程式也會自動還原螢幕亮度。
+* **雙語介面（English / 繁體中文）**：預設自動跟隨 Windows 系統語系（繁體中文系統顯示正體中文，其餘語系一律顯示英文），亦可於系統匣 `語言 (Language)` 子選單隨時手動切換。
 * **多螢幕熱插拔與 S0 喚醒保護**：黑屏期間螢幕熱插拔自動重對齊；若未勾選防睡眠且電腦進入睡眠，喚醒後自動解除黑屏並重試還原外接螢幕亮度。
 
 ### 使用方式
