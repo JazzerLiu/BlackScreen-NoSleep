@@ -1,4 +1,4 @@
-# BlackScreenForWin11
+# BlackScreen-NoSleep
 
 [English](#english) | [繁體中文](#繁體中文)
 
@@ -22,7 +22,7 @@ Built specifically for **Modern Standby (S0 Low Power Idle)** devices (modern la
 * **Hotplug & S0 Wake Protection**: Automatically rebuilds overlays on monitor hotplug/MUX switches, and automatically exits blackout with DDC/CI retry logic if the system wakes from sleep.
 
 ### Usage
-1. Download the latest `BlackScreen-v*.zip` from [Releases](https://github.com/JazzerLiu/BlackScreenForWin11/releases).
+1. Download the latest `BlackScreen-v*.zip` from [Releases](https://github.com/JazzerLiu/BlackScreen-NoSleep/releases).
 2. **Extract the ZIP to a permanent folder** (e.g., `C:\Tools\BlackScreen\`) before running `BlackScreen.exe`. Do **not** launch directly from inside a ZIP preview window if you plan to enable "Run at Startup".
 3. Press **`Ctrl + Alt + F7`** (or right-click the tray icon → `黑屏`) to black out all screens.
 4. **Wake up**: Press any key, click the mouse, or press the hotkey again to restore screens and brightness instantly.
@@ -60,7 +60,7 @@ Run `Get-FileHash .\BlackScreen.exe -Algorithm SHA256` in PowerShell and compare
 * **多螢幕熱插拔與 S0 喚醒保護**：黑屏期間螢幕熱插拔自動重對齊；若未勾選防睡眠且電腦進入睡眠，喚醒後自動解除黑屏並重試還原外接螢幕亮度。
 
 ### 使用方式
-1. 從 [Releases](https://github.com/JazzerLiu/BlackScreenForWin11/releases) 下載最新版本的 `BlackScreen-v*.zip`。
+1. 從 [Releases](https://github.com/JazzerLiu/BlackScreen-NoSleep/releases) 下載最新版本的 `BlackScreen-v*.zip`。
 2. **請先將壓縮檔完整解壓縮到固定資料夾**（例如 `C:\Tools\BlackScreen\`）再雙擊執行 `BlackScreen.exe`；**切勿**直接在壓縮檔預覽視窗內點開，否則勾選「開機自動啟動」後重開機會因暫存路徑失效而無法啟動。
 3. 執行後程式會常駐於右下角系統匣，按 **`Ctrl + Alt + F7`**（或右鍵系統匣選「黑屏」）即可進入黑屏。
 4. **喚醒解除**：按任意鍵、點擊滑鼠、或再按一次熱鍵即可瞬間恢復畫面與原本亮度。
