@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("BlackScreen-NoSleep")]
 [assembly: AssemblyDescription("Multi-monitor pure black overlay with WMI & DDC/CI backlight dimming (no Modern Standby sleep)")]
 [assembly: AssemblyProduct("BlackScreen-NoSleep")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace BlackScreenTool
 {
@@ -84,7 +84,22 @@ namespace BlackScreenTool
         // Tray menu
         public static string MenuBlackout(string hk) { return T("Black Screen (" + hk + ")", "黑屏 (" + hk + ")"); }
         public static string MenuSetHotkey { get { return T("Set Hotkey...", "設定熱鍵..."); } }
+        public static string MenuAutoBlackout(int minutes)
+        {
+            if (minutes <= 0) return T("Auto Blackout (Off)", "自動黑屏 (關閉)");
+            return T("Auto Blackout (" + minutes + " min)", "自動黑屏 (" + minutes + " 分鐘)");
+        }
+        public static string MenuIdleOff { get { return T("Off", "關閉"); } }
+        public static string MenuIdleMinutes(int m) { return T(m + " min", m + " 分鐘"); }
+        public static string MenuIdleCustom(int currentMinutes, bool isCustom)
+        {
+            if (isCustom && currentMinutes > 0)
+                return T("Custom (" + currentMinutes + " min)...", "自訂 (" + currentMinutes + " 分鐘)...");
+            return T("Custom...", "自訂分鐘數...");
+        }
+        public static string MenuPauseFullscreen { get { return T("Pause in Fullscreen / Games", "全螢幕／遊戲時暫停"); } }
         public static string MenuKeepAwake { get { return T("Keep Awake While Blacked Out", "黑屏時防止睡眠"); } }
+        public static string MenuWakeOnMouseMove { get { return T("Wake on Mouse Move", "滑鼠移動喚醒"); } }
         public static string MenuRunAtStartup { get { return T("Run at Startup", "開機自動啟動"); } }
         public static string MenuLanguage { get { return T("Language", "語言 (Language)"); } }
         public static string MenuLangAuto { get { return T("Auto (System)", "自動 (跟隨系統)"); } }
@@ -112,11 +127,14 @@ namespace BlackScreenTool
         public static string StatusPrefix(string status) { return T("Status: " + status, "狀態：" + status); }
         public static string StatusOk { get { return T("OK", "正常"); } }
         public static string StatusHotkeyConflict { get { return T("Hotkey conflict (please change)", "熱鍵衝突（請重設）"); } }
-        public static string TrayTooltip(string hk, bool keepAwake)
+        public static string TrayTooltip(string hk, bool keepAwake, int idleMinutes)
         {
+            string idlePart = idleMinutes > 0
+                ? T(" | Auto:" + idleMinutes + "m", " | 自動:" + idleMinutes + "分")
+                : string.Empty;
             string tip = T(
-                "BlackScreen (" + hk + " | Awake:" + (keepAwake ? "On" : "Off") + ")",
-                "BlackScreen (" + hk + " | 防睡眠:" + (keepAwake ? "開" : "關") + ")");
+                "BlackScreen (" + hk + " | Awake:" + (keepAwake ? "On" : "Off") + idlePart + ")",
+                "BlackScreen (" + hk + " | 防睡眠:" + (keepAwake ? "開" : "關") + idlePart + ")");
             return tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
@@ -152,6 +170,11 @@ namespace BlackScreenTool
         public static string DlgReset { get { return T("Reset", "重設預設"); } }
         public static string DlgOk { get { return T("OK", "確定"); } }
         public static string DlgCancel { get { return T("Cancel", "取消"); } }
+
+        // IdleMinutesDialog
+        public static string IdleDlgTitle { get { return T("Custom Auto Blackout", "自訂自動黑屏時間"); } }
+        public static string IdleDlgPrompt { get { return T("Black out screens after idle for (1 - 1440 minutes):", "系統閒置多久後自動黑屏（1 ～ 1440 分鐘）："); } }
+        public static string IdleDlgUnit { get { return T("minutes", "分鐘"); } }
     }
 
     internal static class NativeMethods
@@ -164,6 +187,9 @@ namespace BlackScreenTool
         public const int WM_SYSKEYDOWN = 0x0104;
         public const int WM_HOTKEY = 0x0312;
         public const int WM_POWERBROADCAST = 0x0218;
+        public const int PBT_APMSUSPEND = 0x0004;
+        public const int PBT_APMRESUMESUSPEND = 0x0007;
+        public const int PBT_APMRESUMEAUTOMATIC = 0x0012;
         public const int PBT_POWERSETTINGCHANGE = 0x8013;
         public const int DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
 
@@ -215,6 +241,24 @@ namespace BlackScreenTool
             public byte Data;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LASTINPUTINFO
+        {
+            public uint cbSize;
+            public uint dwTime;
+        }
+
+        public enum QUERY_USER_NOTIFICATION_STATE
+        {
+            QUNS_NOT_PRESENT = 1,
+            QUNS_BUSY = 2,
+            QUNS_RUNNING_D3D_FULL_SCREEN = 3,
+            QUNS_PRESENTATION_MODE = 4,
+            QUNS_ACCEPTS_NOTIFICATIONS = 5,
+            QUNS_QUIET_TIME = 6,
+            QUNS_APP = 7
+        }
+
         [DllImport("user32.dll")]
         public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiFlag);
 
@@ -233,6 +277,9 @@ namespace BlackScreenTool
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
 
@@ -244,6 +291,12 @@ namespace BlackScreenTool
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool UnregisterPowerSettingNotification(IntPtr Handle);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+        [DllImport("shell32.dll")]
+        public static extern int SHQueryUserNotificationState(out QUERY_USER_NOTIFICATION_STATE pquns);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern uint SetThreadExecutionState(uint esFlags);
@@ -1114,22 +1167,32 @@ namespace BlackScreenTool
                 return;
             }
 
-            if (m.Msg == NativeMethods.WM_POWERBROADCAST && m.WParam.ToInt32() == NativeMethods.PBT_POWERSETTINGCHANGE && m.LParam != IntPtr.Zero)
+            if (m.Msg == NativeMethods.WM_POWERBROADCAST)
             {
-                try
+                int w = m.WParam.ToInt32();
+                if (w == NativeMethods.PBT_APMSUSPEND ||
+                    w == NativeMethods.PBT_APMRESUMEAUTOMATIC ||
+                    w == NativeMethods.PBT_APMRESUMESUSPEND)
                 {
-                    var setting = (NativeMethods.POWERBROADCAST_SETTING)Marshal.PtrToStructure(m.LParam, typeof(NativeMethods.POWERBROADCAST_SETTING));
-                    if (setting.PowerSetting == NativeMethods.GUID_CONSOLE_DISPLAY_STATE && setting.DataLength >= 1)
-                    {
-                        int newState = setting.Data;
-                        if (_lastDisplayState == 0 && newState == 1)
-                        {
-                            if (_onDisplayTurnedOn != null) _onDisplayTurnedOn();
-                        }
-                        _lastDisplayState = newState;
-                    }
+                    if (_onDisplayTurnedOn != null) _onDisplayTurnedOn();
                 }
-                catch { }
+                else if (w == NativeMethods.PBT_POWERSETTINGCHANGE && m.LParam != IntPtr.Zero)
+                {
+                    try
+                    {
+                        var setting = (NativeMethods.POWERBROADCAST_SETTING)Marshal.PtrToStructure(m.LParam, typeof(NativeMethods.POWERBROADCAST_SETTING));
+                        if (setting.PowerSetting == NativeMethods.GUID_CONSOLE_DISPLAY_STATE && setting.DataLength >= 1)
+                        {
+                            int newState = setting.Data;
+                            if (_lastDisplayState == 0 && newState == 1)
+                            {
+                                if (_onDisplayTurnedOn != null) _onDisplayTurnedOn();
+                            }
+                            _lastDisplayState = newState;
+                        }
+                    }
+                    catch { }
+                }
             }
 
             base.WndProc(ref m);
@@ -1362,18 +1425,95 @@ namespace BlackScreenTool
         }
     }
 
+    internal sealed class IdleMinutesDialog : Form
+    {
+        private readonly NumericUpDown _numMinutes;
+
+        public int SelectedMinutes
+        {
+            get { return (int)_numMinutes.Value; }
+        }
+
+        public IdleMinutesDialog(int initialMinutes)
+        {
+            Text = Strings.IdleDlgTitle;
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(340, 125);
+
+            var lbl = new Label
+            {
+                Text = Strings.IdleDlgPrompt,
+                AutoSize = true,
+                Location = new Point(14, 14)
+            };
+
+            int clamped = initialMinutes >= 1 && initialMinutes <= 1440 ? initialMinutes : 5;
+            _numMinutes = new NumericUpDown
+            {
+                Minimum = 1,
+                Maximum = 1440,
+                Value = clamped,
+                Location = new Point(14, 44),
+                Size = new Size(100, 24)
+            };
+
+            var lblUnit = new Label
+            {
+                Text = Strings.IdleDlgUnit,
+                AutoSize = true,
+                Location = new Point(122, 47)
+            };
+
+            var btnOk = new Button
+            {
+                Text = Strings.DlgOk,
+                DialogResult = DialogResult.OK,
+                Location = new Point(164, 84),
+                Size = new Size(76, 28)
+            };
+
+            var btnCancel = new Button
+            {
+                Text = Strings.DlgCancel,
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(250, 84),
+                Size = new Size(76, 28)
+            };
+
+            Controls.Add(lbl);
+            Controls.Add(_numMinutes);
+            Controls.Add(lblUnit);
+            Controls.Add(btnOk);
+            Controls.Add(btnCancel);
+
+            AcceptButton = btnOk;
+            CancelButton = btnCancel;
+        }
+    }
+
     internal sealed class BlackScreenContext : ApplicationContext
     {
         private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string SettingsRegPath = @"Software\BlackScreenTool";
         private const string KeepAwakeRegValue = "KeepAwake";
+        private const string WakeOnMouseMoveRegValue = "WakeOnMouseMove";
         private const string DimInternalWmiRegValue = "DimInternalWmi";
         private const string DimExternalDdcRegValue = "DimExternalDdc";
         private const string HotkeyModifiersRegValue = "HotkeyModifiers";
         private const string HotkeyKeyRegValue = "HotkeyKey";
         private const string LanguageRegValue = "Language";
+        private const string IdleMinutesRegValue = "IdleMinutes";
+        private const string PauseFullscreenRegValue = "PauseInFullscreen";
         private const string StartupAppName = "BlackScreenTool";
         private const int WakeGraceMs = 350;
+        private const int MaxIdleMinutes = 1440;
+        private const long MouseWakeThresholdSq = 80L * 80L; // 80px deadzone to ignore sensor noise / desk vibration
+        private static readonly int[] IdlePresets = new[] { 0, 1, 3, 5, 10, 15, 30 };
 
         private const uint DefaultHotkeyModifiers = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
         private const Keys DefaultHotkeyKey = Keys.F7;
@@ -1382,7 +1522,12 @@ namespace BlackScreenTool
         private readonly ContextMenuStrip _trayMenu;
         private readonly ToolStripMenuItem _blackoutItem;
         private readonly ToolStripMenuItem _setHotkeyItem;
+        private readonly ToolStripMenuItem _idleMenu;
+        private readonly Dictionary<int, ToolStripMenuItem> _idlePresetItems = new Dictionary<int, ToolStripMenuItem>();
+        private readonly ToolStripMenuItem _idleCustomItem;
+        private readonly ToolStripMenuItem _pauseFullscreenItem;
         private readonly ToolStripMenuItem _keepAwakeItem;
+        private readonly ToolStripMenuItem _wakeOnMouseMoveItem;
         private readonly ToolStripMenuItem _dimInternalWmiItem;
         private readonly ToolStripMenuItem _dimExternalDdcItem;
         private readonly ToolStripMenuItem _startupItem;
@@ -1399,14 +1544,25 @@ namespace BlackScreenTool
         private readonly Icon _appIcon;
         private readonly Control _invoker;
         private readonly AppMessageWindow _messageWindow;
+        private readonly System.Windows.Forms.Timer _idleTimer;
+        private readonly System.Windows.Forms.Timer _wakeWatchTimer;
 
         private uint _hotkeyModifiers;
         private Keys _hotkeyKey;
         private bool _hotkeyRegistered = false;
         private bool _keepAwakeEnabled = true;
+        private bool _wakeOnMouseMoveEnabled = true;
         private bool _dimInternalWmiEnabled = true;
         private bool _dimExternalDdcEnabled = true;
+        private int _idleMinutes = 0;
+        private bool _pauseInFullscreen = true;
+        private uint _idleBaseTick = 0;
+        private uint _enteredTick = 0;
+        private bool _enteredByAutoIdle = false;
+        private bool _mouseWakeOriginCaptured = false;
+        private Point _mouseWakeOrigin = Point.Empty;
         private bool _hotkeyDialogOpen = false;
+        private bool _idleDialogOpen = false;
         private volatile bool _isBlackedOut = false;
         private bool _rebuildingForms = false;
         private bool _cleanedUp = false;
@@ -1423,14 +1579,37 @@ namespace BlackScreenTool
             _blankCursor = CreateBlankCursor(out _blankCursorHandle);
             _appIcon = LoadAppIcon();
             _keepAwakeEnabled = LoadBoolSetting(KeepAwakeRegValue, true);
+            _wakeOnMouseMoveEnabled = LoadBoolSetting(WakeOnMouseMoveRegValue, true);
             _dimInternalWmiEnabled = LoadBoolSetting(DimInternalWmiRegValue, true);
             _dimExternalDdcEnabled = LoadBoolSetting(DimExternalDdcRegValue, true);
+            _idleMinutes = LoadIntSetting(IdleMinutesRegValue, 0, 0, MaxIdleMinutes);
+            _pauseInFullscreen = LoadBoolSetting(PauseFullscreenRegValue, true);
             LoadHotkeySetting(out _hotkeyModifiers, out _hotkeyKey);
 
             _trayMenu = new ContextMenuStrip { ShowItemToolTips = true };
-            _blackoutItem = new ToolStripMenuItem("", null, (s, e) => EnterBlackScreen(_keepAwakeEnabled));
+            _blackoutItem = new ToolStripMenuItem("", null, (s, e) =>
+            {
+                if (_hotkeyDialogOpen || _idleDialogOpen) return;
+                EnterBlackScreen(_keepAwakeEnabled, false);
+            });
             _setHotkeyItem = new ToolStripMenuItem("", null, OnOpenHotkeyDialog);
+
+            _idleMenu = new ToolStripMenuItem("");
+            foreach (int m in IdlePresets)
+            {
+                int minutesCopy = m;
+                var presetItem = new ToolStripMenuItem("", null, (s, e) => OnSelectIdleMinutes(minutesCopy));
+                _idlePresetItems[minutesCopy] = presetItem;
+                _idleMenu.DropDownItems.Add(presetItem);
+            }
+            _idleCustomItem = new ToolStripMenuItem("", null, OnOpenIdleCustomDialog);
+            _idleMenu.DropDownItems.Add(_idleCustomItem);
+            _idleMenu.DropDownItems.Add(new ToolStripSeparator());
+            _pauseFullscreenItem = new ToolStripMenuItem("", null, OnTogglePauseFullscreen) { Checked = _pauseInFullscreen };
+            _idleMenu.DropDownItems.Add(_pauseFullscreenItem);
+
             _keepAwakeItem = new ToolStripMenuItem("", null, OnToggleKeepAwake) { Checked = _keepAwakeEnabled };
+            _wakeOnMouseMoveItem = new ToolStripMenuItem("", null, OnToggleWakeOnMouseMove) { Checked = _wakeOnMouseMoveEnabled };
             _dimInternalWmiItem = new ToolStripMenuItem("", null, OnToggleDimInternalWmi) { Enabled = false };
             _dimExternalDdcItem = new ToolStripMenuItem("", null, OnToggleDimExternalDdc) { Enabled = false };
             _startupItem = new ToolStripMenuItem("", null, OnToggleStartup) { Checked = IsStartupEnabled() };
@@ -1448,8 +1627,10 @@ namespace BlackScreenTool
 
             _trayMenu.Items.Add(_blackoutItem);
             _trayMenu.Items.Add(_setHotkeyItem);
+            _trayMenu.Items.Add(_idleMenu);
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_keepAwakeItem);
+            _trayMenu.Items.Add(_wakeOnMouseMoveItem);
             _trayMenu.Items.Add(_dimInternalWmiItem);
             _trayMenu.Items.Add(_dimExternalDdcItem);
             _trayMenu.Items.Add(_startupItem);
@@ -1460,6 +1641,8 @@ namespace BlackScreenTool
             _trayMenu.Opening += (s, e) =>
             {
                 _keepAwakeItem.Checked = _keepAwakeEnabled;
+                _wakeOnMouseMoveItem.Checked = _wakeOnMouseMoveEnabled;
+                RefreshIdleMenuItems();
                 RefreshCapabilityMenuItems();
                 _startupItem.Checked = IsStartupEnabled();
                 RefreshStatusItem();
@@ -1473,6 +1656,13 @@ namespace BlackScreenTool
             };
 
             _messageWindow = new AppMessageWindow(OnHotkeyPressed, OnDisplayTurnedOn);
+
+            _idleTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _idleTimer.Tick += OnIdleTimerTick;
+            _wakeWatchTimer = new System.Windows.Forms.Timer { Interval = 150 };
+            _wakeWatchTimer.Tick += OnWakeWatchTick;
+            ResetIdleBaseline();
+            UpdateIdleTimerState();
 
             int err;
             _hotkeyRegistered = _messageWindow.RegisterAppHotkey(_hotkeyModifiers, _hotkeyKey, out err);
@@ -1492,6 +1682,7 @@ namespace BlackScreenTool
             _brightness.ProbeCapabilitiesAsync();
 
             SystemEvents.SessionEnding += OnSessionEnding;
+            SystemEvents.SessionSwitch += OnSessionSwitch;
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         }
@@ -1507,6 +1698,7 @@ namespace BlackScreenTool
         {
             _setHotkeyItem.Text = Strings.MenuSetHotkey;
             _keepAwakeItem.Text = Strings.MenuKeepAwake;
+            _wakeOnMouseMoveItem.Text = Strings.MenuWakeOnMouseMove;
             _startupItem.Text = Strings.MenuRunAtStartup;
             _languageMenu.Text = Strings.MenuLanguage;
             _langAutoItem.Text = Strings.MenuLangAuto;
@@ -1516,6 +1708,7 @@ namespace BlackScreenTool
             _exitItem.Text = Strings.MenuExit;
 
             UpdateTrayLabels();
+            RefreshIdleMenuItems();
             RefreshCapabilityMenuItems();
             RefreshStatusItem();
         }
@@ -1537,7 +1730,7 @@ namespace BlackScreenTool
 
         private void OnHotkeyPressed()
         {
-            if (_hotkeyDialogOpen) return;
+            if (_hotkeyDialogOpen || _idleDialogOpen) return;
 
             if (_isBlackedOut)
             {
@@ -1549,20 +1742,32 @@ namespace BlackScreenTool
             }
             else
             {
-                EnterBlackScreen(_keepAwakeEnabled);
+                EnterBlackScreen(_keepAwakeEnabled, false);
             }
         }
 
         private void OnDisplayTurnedOn()
         {
-            BeginInvokeOnUi(ExitBlackScreen);
+            // AppMessageWindow.WndProc already runs on UI thread; update synchronously before WM_TIMER can fire
+            ResetIdleBaseline();
+            ExitBlackScreen();
         }
 
-        public void EnterBlackScreen(bool keepAwake)
+        public void EnterBlackScreen(bool keepAwake, bool triggeredByAutoIdle)
         {
             if (_isBlackedOut) return;
+
+            int created = ShowBlackFormsForAllMonitors();
+            if (created == 0)
+            {
+                return;
+            }
+
             _isBlackedOut = true;
+            _enteredByAutoIdle = triggeredByAutoIdle;
+            _mouseWakeOriginCaptured = false;
             _enteredMs = _clock.ElapsedMilliseconds;
+            _enteredTick = unchecked((uint)Environment.TickCount);
 
             if (keepAwake)
             {
@@ -1576,7 +1781,7 @@ namespace BlackScreenTool
                 NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
             }
 
-            ShowBlackFormsForAllMonitors();
+            _wakeWatchTimer.Start();
             _brightness.RequestDimAsync(_dimInternalWmiEnabled, _dimExternalDdcEnabled);
         }
 
@@ -1584,6 +1789,9 @@ namespace BlackScreenTool
         {
             if (!_isBlackedOut) return;
             _isBlackedOut = false;
+            _enteredByAutoIdle = false;
+            _wakeWatchTimer.Stop();
+            ResetIdleBaseline();
 
             CloseBlackForms();
 
@@ -1620,7 +1828,7 @@ namespace BlackScreenTool
             }
         }
 
-        private void ShowBlackFormsForAllMonitors()
+        private int ShowBlackFormsForAllMonitors()
         {
             var rects = new List<NativeMethods.RECT>();
             NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref NativeMethods.RECT rect, IntPtr data) =>
@@ -1637,6 +1845,11 @@ namespace BlackScreenTool
                 }
                 return true;
             }, IntPtr.Zero);
+
+            if (rects.Count == 0)
+            {
+                return 0;
+            }
 
             foreach (var r in rects)
             {
@@ -1663,6 +1876,8 @@ namespace BlackScreenTool
                 _blackForms[0].Activate();
                 NativeMethods.SetForegroundWindow(_blackForms[0].Handle);
             }
+
+            return _blackForms.Count;
         }
 
         private void CloseBlackForms()
@@ -1685,7 +1900,7 @@ namespace BlackScreenTool
 
         private void OnOpenHotkeyDialog(object sender, EventArgs e)
         {
-            if (_hotkeyDialogOpen || _isBlackedOut) return;
+            if (_hotkeyDialogOpen || _idleDialogOpen || _isBlackedOut) return;
             _hotkeyDialogOpen = true;
 
             uint prevMods = _hotkeyModifiers;
@@ -1725,6 +1940,7 @@ namespace BlackScreenTool
             finally
             {
                 _hotkeyDialogOpen = false;
+                ResetIdleBaseline();
             }
         }
 
@@ -1757,11 +1973,42 @@ namespace BlackScreenTool
             });
         }
 
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock ||
+                e.Reason == SessionSwitchReason.SessionUnlock ||
+                e.Reason == SessionSwitchReason.ConsoleDisconnect ||
+                e.Reason == SessionSwitchReason.RemoteDisconnect)
+            {
+                BeginInvokeOnUi(() =>
+                {
+                    ResetIdleBaseline();
+                    ExitBlackScreen();
+                });
+            }
+        }
+
         private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
         {
-            if (e.Mode == PowerModes.Resume)
+            if (e.Mode == PowerModes.Resume || e.Mode == PowerModes.Suspend)
             {
-                BeginInvokeOnUi(ExitBlackScreen);
+                BeginInvokeOnUi(() =>
+                {
+                    ResetIdleBaseline();
+                    ExitBlackScreen();
+                });
+            }
+            else if (e.Mode == PowerModes.StatusChange)
+            {
+                BeginInvokeOnUi(() =>
+                {
+                    // If AC is unplugged during an auto-blackout, release keep-awake so battery won't drain overnight
+                    if (_isBlackedOut && _enteredByAutoIdle &&
+                        SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline)
+                    {
+                        try { NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS); } catch { }
+                    }
+                });
             }
         }
 
@@ -1804,6 +2051,13 @@ namespace BlackScreenTool
             UpdateTrayLabels();
         }
 
+        private void OnToggleWakeOnMouseMove(object sender, EventArgs e)
+        {
+            _wakeOnMouseMoveEnabled = !_wakeOnMouseMoveEnabled;
+            _wakeOnMouseMoveItem.Checked = _wakeOnMouseMoveEnabled;
+            SaveBoolSetting(WakeOnMouseMoveRegValue, _wakeOnMouseMoveEnabled);
+        }
+
         private void OnToggleDimInternalWmi(object sender, EventArgs e)
         {
             _dimInternalWmiEnabled = !_dimInternalWmiEnabled;
@@ -1816,6 +2070,217 @@ namespace BlackScreenTool
             _dimExternalDdcEnabled = !_dimExternalDdcEnabled;
             _dimExternalDdcItem.Checked = _dimExternalDdcEnabled;
             SaveBoolSetting(DimExternalDdcRegValue, _dimExternalDdcEnabled);
+        }
+
+        private void OnSelectIdleMinutes(int minutes)
+        {
+            if (_cleanedUp) return;
+            if (minutes < 0) minutes = 0;
+            if (minutes > MaxIdleMinutes) minutes = MaxIdleMinutes;
+            _idleMinutes = minutes;
+            SaveIntSetting(IdleMinutesRegValue, _idleMinutes);
+            ResetIdleBaseline();
+            UpdateIdleTimerState();
+            RefreshIdleMenuItems();
+            UpdateTrayLabels();
+        }
+
+        private void OnOpenIdleCustomDialog(object sender, EventArgs e)
+        {
+            if (_idleDialogOpen || _hotkeyDialogOpen || _isBlackedOut) return;
+            _idleDialogOpen = true;
+            try
+            {
+                using (var dlg = new IdleMinutesDialog(_idleMinutes > 0 ? _idleMinutes : 5))
+                {
+                    if (dlg.ShowDialog() == DialogResult.OK)
+                    {
+                        OnSelectIdleMinutes(dlg.SelectedMinutes);
+                    }
+                }
+            }
+            finally
+            {
+                _idleDialogOpen = false;
+                ResetIdleBaseline();
+            }
+        }
+
+        private void OnTogglePauseFullscreen(object sender, EventArgs e)
+        {
+            _pauseInFullscreen = !_pauseInFullscreen;
+            _pauseFullscreenItem.Checked = _pauseInFullscreen;
+            SaveBoolSetting(PauseFullscreenRegValue, _pauseInFullscreen);
+            ResetIdleBaseline();
+        }
+
+        private void RefreshIdleMenuItems()
+        {
+            _idleMenu.Text = Strings.MenuAutoBlackout(_idleMinutes);
+            bool matchedPreset = false;
+            foreach (var kv in _idlePresetItems)
+            {
+                kv.Value.Text = kv.Key == 0 ? Strings.MenuIdleOff : Strings.MenuIdleMinutes(kv.Key);
+                bool isSel = (kv.Key == _idleMinutes);
+                kv.Value.Checked = isSel;
+                if (isSel) matchedPreset = true;
+            }
+            bool isCustom = (_idleMinutes > 0 && !matchedPreset);
+            _idleCustomItem.Text = Strings.MenuIdleCustom(_idleMinutes, isCustom);
+            _idleCustomItem.Checked = isCustom;
+            _pauseFullscreenItem.Text = Strings.MenuPauseFullscreen;
+            _pauseFullscreenItem.Checked = _pauseInFullscreen;
+        }
+
+        private void ResetIdleBaseline()
+        {
+            _idleBaseTick = unchecked((uint)Environment.TickCount);
+        }
+
+        private void UpdateIdleTimerState()
+        {
+            if (_idleMinutes > 0 && !_cleanedUp)
+            {
+                if (!_idleTimer.Enabled) _idleTimer.Start();
+            }
+            else
+            {
+                if (_idleTimer.Enabled) _idleTimer.Stop();
+            }
+        }
+
+        private void OnWakeWatchTick(object sender, EventArgs e)
+        {
+            if (_cleanedUp || !_isBlackedOut)
+            {
+                _wakeWatchTimer.Stop();
+                return;
+            }
+
+            long elapsed = _clock.ElapsedMilliseconds - _enteredMs;
+            if (elapsed < WakeGraceMs)
+            {
+                return;
+            }
+
+            if (_wakeOnMouseMoveEnabled)
+            {
+                Point curPos = Cursor.Position;
+                if (!_mouseWakeOriginCaptured)
+                {
+                    _mouseWakeOrigin = curPos;
+                    _mouseWakeOriginCaptured = true;
+                }
+                else
+                {
+                    long dx = (long)curPos.X - _mouseWakeOrigin.X;
+                    long dy = (long)curPos.Y - _mouseWakeOrigin.Y;
+                    if (dx * dx + dy * dy >= MouseWakeThresholdSq)
+                    {
+                        ExitBlackScreen();
+                        return;
+                    }
+                }
+            }
+
+            // Only fall back to GetLastInputInfo wake if none of our overlay forms currently holds foreground focus
+            // (e.g. SetForegroundWindow blocked by ForegroundLockTimeout, UIPI elevated window, or stolen focus)
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            for (int i = 0; i < _blackForms.Count; i++)
+            {
+                if (!_blackForms[i].IsDisposed && _blackForms[i].Handle == fg)
+                {
+                    return;
+                }
+            }
+
+            var lii = new NativeMethods.LASTINPUTINFO();
+            lii.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.LASTINPUTINFO));
+            if (NativeMethods.GetLastInputInfo(ref lii))
+            {
+                uint sinceEnter = unchecked(lii.dwTime - _enteredTick);
+                // Ignore inputs that occurred before (or within WakeGraceMs of) entering blackout
+                if (sinceEnter >= (uint)WakeGraceMs && sinceEnter < 0x80000000u)
+                {
+                    ExitBlackScreen();
+                }
+            }
+        }
+
+        private void OnIdleTimerTick(object sender, EventArgs e)
+        {
+            if (_cleanedUp || _idleMinutes <= 0) return;
+
+            if (_isBlackedOut || _hotkeyDialogOpen || _idleDialogOpen || _trayMenu.Visible)
+            {
+                ResetIdleBaseline();
+                return;
+            }
+
+            var lii = new NativeMethods.LASTINPUTINFO();
+            lii.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.LASTINPUTINFO));
+            if (!NativeMethods.GetLastInputInfo(ref lii))
+            {
+                return;
+            }
+
+            uint now = unchecked((uint)Environment.TickCount);
+            uint inputIdleMs = unchecked(now - lii.dwTime);
+
+            // Skip Shell IPC while user is actively using keyboard/mouse
+            if (inputIdleMs < 5000u)
+            {
+                return;
+            }
+
+            if (ShouldPauseAutoBlackout())
+            {
+                ResetIdleBaseline();
+                return;
+            }
+
+            uint baseIdleMs = unchecked(now - _idleBaseTick);
+            uint effectiveIdleMs = Math.Min(inputIdleMs, baseIdleMs);
+            uint thresholdMs = (uint)_idleMinutes * 60000u;
+
+            if (effectiveIdleMs >= thresholdMs)
+            {
+                // On battery power, never hold keep-awake during unattended auto-blackout to prevent battery drain
+                bool allowKeepAwake = _keepAwakeEnabled &&
+                    (SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Offline);
+                EnterBlackScreen(allowKeepAwake, true);
+            }
+        }
+
+        private bool ShouldPauseAutoBlackout()
+        {
+            try
+            {
+                NativeMethods.QUERY_USER_NOTIFICATION_STATE state;
+                if (NativeMethods.SHQueryUserNotificationState(out state) != 0)
+                {
+                    // Fail-closed if Shell/Explorer is unavailable or on secure desktop
+                    return true;
+                }
+
+                if (state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_NOT_PRESENT)
+                {
+                    return true;
+                }
+                if (_pauseInFullscreen &&
+                    (state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY ||
+                     state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN ||
+                     state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_PRESENTATION_MODE ||
+                     state == NativeMethods.QUERY_USER_NOTIFICATION_STATE.QUNS_APP))
+                {
+                    return true;
+                }
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         private void RefreshCapabilityMenuItems()
@@ -1874,7 +2339,7 @@ namespace BlackScreenTool
         {
             string hk = HotkeyFormatter.Format(_hotkeyModifiers, _hotkeyKey);
             _blackoutItem.Text = Strings.MenuBlackout(hk);
-            _trayIcon.Text = Strings.TrayTooltip(hk, _keepAwakeEnabled);
+            _trayIcon.Text = Strings.TrayTooltip(hk, _keepAwakeEnabled, _idleMinutes);
         }
 
         private static UiLanguage LoadLanguageSetting()
@@ -1935,6 +2400,42 @@ namespace BlackScreenTool
                     if (key != null)
                     {
                         key.SetValue(valueName, enabled ? 1 : 0, RegistryValueKind.DWord);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static int LoadIntSetting(string valueName, int defaultValue, int min, int max)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(SettingsRegPath, false))
+                {
+                    if (key == null) return defaultValue;
+                    object val = key.GetValue(valueName);
+                    if (val == null) return defaultValue;
+                    int n = Convert.ToInt32(val);
+                    if (n < min) return min;
+                    if (n > max) return max;
+                    return n;
+                }
+            }
+            catch
+            {
+                return defaultValue;
+            }
+        }
+
+        private static void SaveIntSetting(string valueName, int value)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(SettingsRegPath))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue(valueName, value, RegistryValueKind.DWord);
                     }
                 }
             }
@@ -2067,9 +2568,12 @@ namespace BlackScreenTool
             try { ExitBlackScreen(); } catch { }
 
             SystemEvents.SessionEnding -= OnSessionEnding;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
 
+            try { _wakeWatchTimer.Stop(); _wakeWatchTimer.Dispose(); } catch { }
+            try { _idleTimer.Stop(); _idleTimer.Dispose(); } catch { }
             try { _messageWindow.Dispose(); } catch { }
             try { _brightness.Dispose(); } catch { }
 
