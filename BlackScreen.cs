@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("BlackScreen-NoSleep")]
 [assembly: AssemblyDescription("Multi-monitor pure black overlay with WMI & DDC/CI backlight dimming (no Modern Standby sleep)")]
 [assembly: AssemblyProduct("BlackScreen-NoSleep")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace BlackScreenTool
 {
@@ -108,6 +108,9 @@ namespace BlackScreenTool
         public static string MenuRemotePassthroughUnsupported { get { return T("Remote Passthrough (Requires Win10 2004+)", "遠端穿透模式（需 Win10 2004 以上）"); } }
         public static string TipRemotePassthrough { get { return T("Hides manual black screen from remote capture (Chrome Remote Desktop, RustDesk, Parsec, etc.) and allows clicks/keys through. Exit via hotkey or tray menu (not applied to Auto Blackout).", "手動黑屏時對遠端畫面擷取隱藏黑幕並點擊穿透，本機全黑但遠端可正常操作；解除請按熱鍵或點系統匣（自動黑屏不套用穿透以防盲打）。"); } }
         public static string TipRemotePassthroughUnsupported { get { return T("Requires Windows 10 version 2004 (Build 19041) or Windows 11 for WDA_EXCLUDEFROMCAPTURE.", "需 Windows 10 2004（Build 19041）或 Windows 11 才支援 WDA_EXCLUDEFROMCAPTURE。"); } }
+        public static string MenuHideCursorPassthrough { get { return T("Hide Cursor in Passthrough Mode", "穿透模式隱藏系統游標"); } }
+        public static string TipHideCursorPassthrough { get { return T("Uses Magnification API to hide the hardware cursor globally across all screens during Remote Passthrough for a 100% pure black screen. Note: also hides the cursor on extended wireless displays and some remote apps.", "於遠端穿透模式使用 Magnification API 全域隱藏所有螢幕的硬體游標以達到 100% 純黑；注意：會同步隱藏無線延伸螢幕（如 GlideX／Miracast）及部分遠端軟體的游標。"); } }
+        public static string TipHideCursorPassthroughDisabled { get { return T("Enable 'Remote Passthrough' first to use cursor hiding.", "需先勾選「遠端穿透模式」才可啟用隱藏系統游標。"); } }
         public static string MenuRunAtStartup { get { return T("Run at Startup", "開機自動啟動"); } }
         public static string MenuLanguage { get { return T("Language", "語言 (Language)"); } }
         public static string MenuLangAuto { get { return T("Auto (System)", "自動 (跟隨系統)"); } }
@@ -156,6 +159,13 @@ namespace BlackScreenTool
         }
         public static string BalloonRecoveryTitle { get { return T("BlackScreen Brightness Recovered", "BlackScreen 亮度救援"); } }
         public static string BalloonRecoveryBody { get { return T("Detected an unexpected exit; screen brightness has been restored.", "偵測到上次異常結束，已自動還原螢幕亮度。"); } }
+        public static string BalloonCursorRecoveryTitle { get { return T("BlackScreen Cursor Recovered", "BlackScreen 游標救援"); } }
+        public static string BalloonCursorRecoveryBody { get { return T("Detected an unexpected exit while cursor was hidden; system cursor has been restored.", "偵測到上次於隱藏游標期間異常結束，已自動還原系統滑鼠游標。"); } }
+        public static string BalloonCombinedRecoveryTitle { get { return T("BlackScreen Session Recovered", "BlackScreen 異常救援完成"); } }
+        public static string BalloonCombinedRecoveryBody { get { return T("Detected an unexpected exit; screen brightness and system cursor have been restored.", "偵測到上次異常結束，已自動還原螢幕亮度與系統滑鼠游標。"); } }
+        public static string BalloonHideCursorFailedTitle { get { return T("Could Not Hide System Cursor", "無法隱藏系統游標"); } }
+        public static string BalloonHideCursorFailedBody { get { return T("Magnification API (MagShowSystemCursor) failed; continuing passthrough blackout with cursor visible.", "Magnification API 呼叫失敗，將維持游標可見繼續穿透黑屏。"); } }
+        public static string ErrCursorRestore { get { return T("System cursor restore pending (retrying...)", "系統游標還原重試中..."); } }
         public static string BalloonRdpSkippedTitle { get { return T("RDP Session Detected", "偵測到遠端桌面 (RDP)"); } }
         public static string BalloonRdpSkippedBody { get { return T("Blackout skipped in a native Remote Desktop (RDP) session per current display/remote settings.", "目前處於 Windows 原生遠端桌面 (RDP) 工作階段，已依目前設定略過黑屏以避免遮蔽遠端畫面。"); } }
         public static string BalloonNoPhysicalTitle { get { return T("No Physical Monitors Found", "未偵測到實體螢幕"); } }
@@ -493,6 +503,18 @@ namespace BlackScreenTool
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool DestroyIcon(IntPtr hIcon);
+
+        [DllImport("Magnification.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool MagInitialize();
+
+        [DllImport("Magnification.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool MagUninitialize();
+
+        [DllImport("Magnification.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool MagShowSystemCursor([MarshalAs(UnmanagedType.Bool)] bool fShow);
     }
 
     internal sealed class SavedDdcMonitor
@@ -500,6 +522,205 @@ namespace BlackScreenTool
         public string DeviceKey;
         public string Description;
         public uint Brightness;
+    }
+
+    internal sealed class SystemCursorHider : IDisposable
+    {
+        private static readonly string RecoveryDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "BlackScreenTool");
+        private static readonly string CursorFlagPath = Path.Combine(RecoveryDir, "cursor_hidden.flag");
+
+        private readonly object _lock = new object();
+        private bool _initialized = false;
+        private bool _hidden = false;
+        private bool _disposed = false;
+        private string _lastError = null;
+
+        public bool NeedsRestore
+        {
+            get { lock (_lock) { return _hidden; } }
+        }
+
+        public string LastError
+        {
+            get { lock (_lock) { return _lastError; } }
+        }
+
+        public bool RecoverFromCrashIfNeeded()
+        {
+            lock (_lock)
+            {
+                if (_disposed || !File.Exists(CursorFlagPath)) return false;
+                // Mark as hidden so Restore() / retry timer will keep retrying if DWM isn't ready yet at logon
+                _hidden = true;
+                return RestoreLocked();
+            }
+        }
+
+        public bool Hide()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return false;
+                if (_hidden) return true;
+
+                try
+                {
+                    // Require crash-recovery flag on disk BEFORE hiding the global system cursor
+                    if (!WriteFlagLocked())
+                    {
+                        return false;
+                    }
+
+                    if (!EnsureInitializedLocked())
+                    {
+                        Trace.WriteLine("MagInitialize failed: err=" + Marshal.GetLastWin32Error());
+                        DeleteFlagLocked();
+                        return false;
+                    }
+
+                    if (NativeMethods.MagShowSystemCursor(false))
+                    {
+                        _hidden = true;
+                        _lastError = null;
+                        return true;
+                    }
+
+                    // Retry once after re-initializing Magnification in case DWM previously restarted
+                    UninitializeLocked();
+                    if (EnsureInitializedLocked() && NativeMethods.MagShowSystemCursor(false))
+                    {
+                        _hidden = true;
+                        _lastError = null;
+                        return true;
+                    }
+
+                    Trace.WriteLine("MagShowSystemCursor(false) failed: err=" + Marshal.GetLastWin32Error());
+                    UninitializeLocked();
+                    DeleteFlagLocked();
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine("SystemCursorHider.Hide exception: " + ex.Message);
+                    UninitializeLocked();
+                    DeleteFlagLocked();
+                }
+                return false;
+            }
+        }
+
+        public bool Restore()
+        {
+            lock (_lock)
+            {
+                return RestoreLocked();
+            }
+        }
+
+        private bool RestoreLocked()
+        {
+            if (!_hidden) return true;
+
+            bool tempInitForDisposed = false;
+            try
+            {
+                if (_disposed && !_initialized)
+                {
+                    tempInitForDisposed = true;
+                }
+
+                bool ok = EnsureInitializedLocked() && NativeMethods.MagShowSystemCursor(true);
+                if (!ok)
+                {
+                    // Re-initialize once to recover from DWM / GPU TDR restart
+                    UninitializeLocked();
+                    ok = EnsureInitializedLocked() && NativeMethods.MagShowSystemCursor(true);
+                }
+
+                if (ok)
+                {
+                    _hidden = false;
+                    _lastError = null;
+                    DeleteFlagLocked();
+                    // On-demand lifecycle: release Magnification immediately when idle so stale DWM state is never held
+                    UninitializeLocked();
+                    return true;
+                }
+
+                int err = Marshal.GetLastWin32Error();
+                Trace.WriteLine("MagShowSystemCursor(true) failed: err=" + err);
+                _lastError = Strings.ErrCursorRestore;
+                if (tempInitForDisposed)
+                {
+                    UninitializeLocked();
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("SystemCursorHider.Restore exception: " + ex.Message);
+                _lastError = Strings.ErrCursorRestore;
+                if (tempInitForDisposed)
+                {
+                    UninitializeLocked();
+                }
+            }
+            return false;
+        }
+
+        private bool EnsureInitializedLocked()
+        {
+            if (_initialized) return true;
+            _initialized = NativeMethods.MagInitialize();
+            return _initialized;
+        }
+
+        private void UninitializeLocked()
+        {
+            if (_initialized)
+            {
+                try { NativeMethods.MagUninitialize(); } catch { }
+                _initialized = false;
+            }
+        }
+
+        private static bool WriteFlagLocked()
+        {
+            try
+            {
+                Directory.CreateDirectory(RecoveryDir);
+                File.WriteAllText(CursorFlagPath, "1", Encoding.ASCII);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("WriteFlagLocked failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static void DeleteFlagLocked()
+        {
+            try
+            {
+                if (File.Exists(CursorFlagPath))
+                {
+                    File.Delete(CursorFlagPath);
+                }
+            }
+            catch { }
+        }
+
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                RestoreLocked();
+                _disposed = true;
+                UninitializeLocked();
+            }
+        }
     }
 
     internal static class DisplayTopologyHelper
@@ -1840,6 +2061,7 @@ namespace BlackScreenTool
         private const string WakeOnMouseMoveRegValue = "WakeOnMouseMove";
         private const string PhysicalMonitorsOnlyRegValue = "PhysicalMonitorsOnly";
         private const string RemotePassthroughRegValue = "RemotePassthrough";
+        private const string HideCursorPassthroughRegValue = "HideCursorInPassthrough";
         private const string DimInternalWmiRegValue = "DimInternalWmi";
         private const string DimExternalDdcRegValue = "DimExternalDdc";
         private const string HotkeyModifiersRegValue = "HotkeyModifiers";
@@ -1868,6 +2090,7 @@ namespace BlackScreenTool
         private readonly ToolStripMenuItem _wakeOnMouseMoveItem;
         private readonly ToolStripMenuItem _physicalOnlyItem;
         private readonly ToolStripMenuItem _remotePassthroughItem;
+        private readonly ToolStripMenuItem _hideCursorPassthroughItem;
         private readonly ToolStripMenuItem _dimInternalWmiItem;
         private readonly ToolStripMenuItem _dimExternalDdcItem;
         private readonly ToolStripMenuItem _startupItem;
@@ -1878,6 +2101,7 @@ namespace BlackScreenTool
         private readonly ToolStripMenuItem _statusItem;
         private readonly ToolStripMenuItem _exitItem;
         private readonly BrightnessController _brightness = new BrightnessController();
+        private readonly SystemCursorHider _cursorHider = new SystemCursorHider();
         private readonly List<Form> _blackForms = new List<Form>();
         private readonly IntPtr _blankCursorHandle;
         private readonly Cursor _blankCursor;
@@ -1888,6 +2112,7 @@ namespace BlackScreenTool
         private readonly System.Windows.Forms.Timer _wakeWatchTimer;
         private readonly System.Windows.Forms.Timer _passthroughTopMostTimer;
         private readonly System.Windows.Forms.Timer _displayChangeTimer;
+        private readonly System.Windows.Forms.Timer _cursorRetryTimer;
 
         private uint _hotkeyModifiers;
         private Keys _hotkeyKey;
@@ -1896,6 +2121,7 @@ namespace BlackScreenTool
         private bool _wakeOnMouseMoveEnabled = true;
         private bool _physicalMonitorsOnly = false;
         private bool _remotePassthroughEnabled = false;
+        private bool _hideCursorPassthroughEnabled = false;
         private bool _dimInternalWmiEnabled = true;
         private bool _dimExternalDdcEnabled = true;
         private int _idleMinutes = 0;
@@ -1927,6 +2153,7 @@ namespace BlackScreenTool
             _wakeOnMouseMoveEnabled = LoadBoolSetting(WakeOnMouseMoveRegValue, true);
             _physicalMonitorsOnly = LoadBoolSetting(PhysicalMonitorsOnlyRegValue, false);
             _remotePassthroughEnabled = LoadBoolSetting(RemotePassthroughRegValue, false);
+            _hideCursorPassthroughEnabled = LoadBoolSetting(HideCursorPassthroughRegValue, false);
             _dimInternalWmiEnabled = LoadBoolSetting(DimInternalWmiRegValue, true);
             _dimExternalDdcEnabled = LoadBoolSetting(DimExternalDdcRegValue, true);
             _idleMinutes = LoadIntSetting(IdleMinutesRegValue, 0, 0, MaxIdleMinutes);
@@ -1962,6 +2189,7 @@ namespace BlackScreenTool
             _wakeOnMouseMoveItem = new ToolStripMenuItem("", null, OnToggleWakeOnMouseMove) { Checked = _wakeOnMouseMoveEnabled };
             _physicalOnlyItem = new ToolStripMenuItem("", null, OnTogglePhysicalOnly) { Checked = _physicalMonitorsOnly };
             _remotePassthroughItem = new ToolStripMenuItem("", null, OnToggleRemotePassthrough) { Checked = _remotePassthroughEnabled };
+            _hideCursorPassthroughItem = new ToolStripMenuItem("", null, OnToggleHideCursorPassthrough) { Checked = _hideCursorPassthroughEnabled };
             _dimInternalWmiItem = new ToolStripMenuItem("", null, OnToggleDimInternalWmi) { Enabled = false };
             _dimExternalDdcItem = new ToolStripMenuItem("", null, OnToggleDimExternalDdc) { Enabled = false };
             _startupItem = new ToolStripMenuItem("", null, OnToggleStartup) { Checked = IsStartupEnabled() };
@@ -1985,6 +2213,7 @@ namespace BlackScreenTool
             _trayMenu.Items.Add(_wakeOnMouseMoveItem);
             _trayMenu.Items.Add(_physicalOnlyItem);
             _trayMenu.Items.Add(_remotePassthroughItem);
+            _trayMenu.Items.Add(_hideCursorPassthroughItem);
             _trayMenu.Items.Add(_dimInternalWmiItem);
             _trayMenu.Items.Add(_dimExternalDdcItem);
             _trayMenu.Items.Add(_startupItem);
@@ -2023,6 +2252,8 @@ namespace BlackScreenTool
             _passthroughTopMostTimer.Tick += OnPassthroughTopMostTick;
             _displayChangeTimer = new System.Windows.Forms.Timer { Interval = 250 };
             _displayChangeTimer.Tick += OnDisplayChangeDebounceTick;
+            _cursorRetryTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _cursorRetryTimer.Tick += OnCursorRetryTick;
             ResetIdleBaseline();
             UpdateIdleTimerState();
 
@@ -2036,9 +2267,24 @@ namespace BlackScreenTool
                 _trayIcon.ShowBalloonTip(5000, Strings.BalloonHotkeyTitle, Strings.BalloonHotkeyBody(hkText, err), ToolTipIcon.Warning);
             }
 
-            if (_brightness.RecoverFromCrashIfNeeded())
+            bool brRecovered = _brightness.RecoverFromCrashIfNeeded();
+            bool curRecovered = _cursorHider.RecoverFromCrashIfNeeded();
+            if (_cursorHider.NeedsRestore)
+            {
+                _cursorRetryTimer.Start();
+            }
+
+            if (brRecovered && curRecovered)
+            {
+                _trayIcon.ShowBalloonTip(4000, Strings.BalloonCombinedRecoveryTitle, Strings.BalloonCombinedRecoveryBody, ToolTipIcon.Info);
+            }
+            else if (brRecovered)
             {
                 _trayIcon.ShowBalloonTip(4000, Strings.BalloonRecoveryTitle, Strings.BalloonRecoveryBody, ToolTipIcon.Info);
+            }
+            else if (curRecovered)
+            {
+                _trayIcon.ShowBalloonTip(4000, Strings.BalloonCursorRecoveryTitle, Strings.BalloonCursorRecoveryBody, ToolTipIcon.Info);
             }
 
             _brightness.ProbeCapabilitiesAsync();
@@ -2085,6 +2331,10 @@ namespace BlackScreenTool
             if (!_hotkeyRegistered)
             {
                 st = Strings.StatusHotkeyConflict;
+            }
+            else if (!string.IsNullOrEmpty(_cursorHider.LastError))
+            {
+                st = _cursorHider.LastError;
             }
             else
             {
@@ -2188,6 +2438,14 @@ namespace BlackScreenTool
             if (_enteredInPassthrough)
             {
                 _passthroughTopMostTimer.Start();
+                if (_hideCursorPassthroughEnabled)
+                {
+                    _cursorRetryTimer.Stop();
+                    if (!_cursorHider.Hide())
+                    {
+                        _trayIcon.ShowBalloonTip(4000, Strings.BalloonHideCursorFailedTitle, Strings.BalloonHideCursorFailedBody, ToolTipIcon.Warning);
+                    }
+                }
             }
             else
             {
@@ -2219,6 +2477,10 @@ namespace BlackScreenTool
 
         public void ExitBlackScreen()
         {
+            // Always attempt cursor restoration first so unlock/resume/reconnect self-heals even if
+            // a previous Restore() failed while on the Winlogon lock desktop
+            EnsureCursorRestored();
+
             if (!_isBlackedOut) return;
             _isBlackedOut = false;
             _enteredByAutoIdle = false;
@@ -2229,14 +2491,75 @@ namespace BlackScreenTool
             ResetIdleBaseline();
 
             CloseFormsList(_blackForms);
+            EnsureCursorRestored();
             UpdateTrayLabels();
 
             ApplyExecutionState(false);
             _brightness.RequestRestoreAsync();
         }
 
+        private void EnsureCursorRestored()
+        {
+            if (!_cursorHider.NeedsRestore)
+            {
+                _cursorRetryTimer.Stop();
+                return;
+            }
+
+            if (_cursorHider.Restore())
+            {
+                _cursorRetryTimer.Stop();
+            }
+            else if (!_cleanedUp && !_cursorRetryTimer.Enabled)
+            {
+                _cursorRetryTimer.Start();
+            }
+        }
+
+        private void OnCursorRetryTick(object sender, EventArgs e)
+        {
+            if (_cleanedUp || !_cursorHider.NeedsRestore ||
+                (_isBlackedOut && _enteredInPassthrough && _hideCursorPassthroughEnabled))
+            {
+                _cursorRetryTimer.Stop();
+                return;
+            }
+
+            if (_cursorHider.Restore())
+            {
+                _cursorRetryTimer.Stop();
+            }
+        }
+
         public void EmergencyRestore()
         {
+            try
+            {
+                if (_cursorHider.NeedsRestore)
+                {
+                    bool restoredOnUi = false;
+                    try
+                    {
+                        if (_invoker != null && !_invoker.IsDisposed && _invoker.IsHandleCreated && _invoker.InvokeRequired)
+                        {
+                            // Bounded wait on STA UI thread to respect Magnification.dll thread affinity without risking deadlock
+                            IAsyncResult ar = _invoker.BeginInvoke((Action)(() => _cursorHider.Restore()));
+                            if (ar.AsyncWaitHandle.WaitOne(500))
+                            {
+                                restoredOnUi = !_cursorHider.NeedsRestore;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (!restoredOnUi && _cursorHider.NeedsRestore)
+                    {
+                        _cursorHider.Restore();
+                    }
+                }
+            }
+            catch { }
+
             try
             {
                 _brightness.RestoreSyncForShutdown();
@@ -2497,6 +2820,7 @@ namespace BlackScreenTool
             InvokeOnUi(() =>
             {
                 ExitBlackScreen();
+                _cursorHider.Restore();
                 _brightness.RestoreSyncForShutdown();
             });
         }
@@ -2520,8 +2844,12 @@ namespace BlackScreenTool
                 BeginInvokeOnUi(() =>
                 {
                     ResetIdleBaseline();
-                    if (_isBlackedOut && SystemInformation.TerminalServerSession &&
-                        (_physicalMonitorsOnly || _enteredInPassthrough))
+                    if (!_isBlackedOut)
+                    {
+                        EnsureCursorRestored();
+                    }
+                    else if (SystemInformation.TerminalServerSession &&
+                             (_physicalMonitorsOnly || _enteredInPassthrough))
                     {
                         ExitBlackScreen();
                     }
@@ -2622,15 +2950,38 @@ namespace BlackScreenTool
             _remotePassthroughEnabled = !_remotePassthroughEnabled;
             _remotePassthroughItem.Checked = _remotePassthroughEnabled;
             SaveBoolSetting(RemotePassthroughRegValue, _remotePassthroughEnabled);
+            RefreshPassthroughMenuItem();
             if (_isBlackedOut)
             {
                 ExitBlackScreen();
             }
         }
 
+        private void OnToggleHideCursorPassthrough(object sender, EventArgs e)
+        {
+            if (!NativeMethods.IsExcludeFromCaptureSupported() || !_remotePassthroughEnabled) return;
+            _hideCursorPassthroughEnabled = !_hideCursorPassthroughEnabled;
+            _hideCursorPassthroughItem.Checked = _hideCursorPassthroughEnabled;
+            SaveBoolSetting(HideCursorPassthroughRegValue, _hideCursorPassthroughEnabled);
+
+            if (_isBlackedOut && _enteredInPassthrough)
+            {
+                if (_hideCursorPassthroughEnabled)
+                {
+                    // Exit blackout before enabling cursor hiding so remote users without hotkey forwarding aren't trapped blind
+                    ExitBlackScreen();
+                }
+                else
+                {
+                    EnsureCursorRestored();
+                }
+            }
+        }
+
         private void RefreshPassthroughMenuItem()
         {
-            if (NativeMethods.IsExcludeFromCaptureSupported())
+            bool supported = NativeMethods.IsExcludeFromCaptureSupported();
+            if (supported)
             {
                 _remotePassthroughItem.Text = Strings.MenuRemotePassthrough;
                 _remotePassthroughItem.Enabled = true;
@@ -2643,6 +2994,22 @@ namespace BlackScreenTool
                 _remotePassthroughItem.Enabled = false;
                 _remotePassthroughItem.Checked = false;
                 _remotePassthroughItem.ToolTipText = Strings.TipRemotePassthroughUnsupported;
+            }
+
+            _hideCursorPassthroughItem.Text = Strings.MenuHideCursorPassthrough;
+            if (supported && _remotePassthroughEnabled)
+            {
+                _hideCursorPassthroughItem.Enabled = true;
+                _hideCursorPassthroughItem.Checked = _hideCursorPassthroughEnabled;
+                _hideCursorPassthroughItem.ToolTipText = Strings.TipHideCursorPassthrough;
+            }
+            else
+            {
+                _hideCursorPassthroughItem.Enabled = false;
+                _hideCursorPassthroughItem.Checked = false;
+                _hideCursorPassthroughItem.ToolTipText = supported
+                    ? Strings.TipHideCursorPassthroughDisabled
+                    : Strings.TipRemotePassthroughUnsupported;
             }
         }
 
@@ -3169,8 +3536,10 @@ namespace BlackScreenTool
             try { _wakeWatchTimer.Stop(); _wakeWatchTimer.Dispose(); } catch { }
             try { _passthroughTopMostTimer.Stop(); _passthroughTopMostTimer.Dispose(); } catch { }
             try { _displayChangeTimer.Stop(); _displayChangeTimer.Dispose(); } catch { }
+            try { _cursorRetryTimer.Stop(); _cursorRetryTimer.Dispose(); } catch { }
             try { _idleTimer.Stop(); _idleTimer.Dispose(); } catch { }
             try { _messageWindow.Dispose(); } catch { }
+            try { _cursorHider.Dispose(); } catch { }
             try { _brightness.Dispose(); } catch { }
 
             try
