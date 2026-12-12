@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("BlackScreen-NoSleep")]
 [assembly: AssemblyDescription("Multi-monitor pure black overlay with WMI & DDC/CI backlight dimming (no Modern Standby sleep)")]
 [assembly: AssemblyProduct("BlackScreen-NoSleep")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace BlackScreenTool
 {
@@ -83,6 +83,7 @@ namespace BlackScreenTool
 
         // Tray menu
         public static string MenuBlackout(string hk) { return T("Black Screen (" + hk + ")", "黑屏 (" + hk + ")"); }
+        public static string MenuExitBlackout(string hk) { return T("Exit Black Screen (" + hk + ")", "解除黑屏 (" + hk + ")"); }
         public static string MenuSetHotkey { get { return T("Set Hotkey...", "設定熱鍵..."); } }
         public static string MenuAutoBlackout(int minutes)
         {
@@ -100,6 +101,13 @@ namespace BlackScreenTool
         public static string MenuPauseFullscreen { get { return T("Pause in Fullscreen / Games", "全螢幕／遊戲時暫停"); } }
         public static string MenuKeepAwake { get { return T("Keep Awake While Blacked Out", "黑屏時防止睡眠"); } }
         public static string MenuWakeOnMouseMove { get { return T("Wake on Mouse Move", "滑鼠移動喚醒"); } }
+        public static string TipWakeOnMouseMove { get { return T("Wakes from normal blackout when mouse moves over 80 px (not used in Remote Passthrough mode).", "一般黑屏時滑鼠移動超過 80px 自動喚醒（遠端穿透模式下不適用）。"); } }
+        public static string MenuPhysicalOnly { get { return T("Physical Monitors Only (Skip Wireless/Virtual/RDP)", "僅黑屏實體螢幕（略過無線／虛擬／RDP）"); } }
+        public static string TipPhysicalOnly { get { return T("Only blacks out internal and wired monitors; skips Miracast wireless displays, virtual displays, and native RDP sessions.", "僅黑屏筆電內建與實體接線螢幕；略過 Miracast 無線螢幕、虛擬延伸螢幕與原生 RDP 遠端桌面。"); } }
+        public static string MenuRemotePassthrough { get { return T("Remote Passthrough (Local Black, Remote Usable)", "遠端穿透模式（本機黑屏、遠端可操作）"); } }
+        public static string MenuRemotePassthroughUnsupported { get { return T("Remote Passthrough (Requires Win10 2004+)", "遠端穿透模式（需 Win10 2004 以上）"); } }
+        public static string TipRemotePassthrough { get { return T("Hides manual black screen from remote capture (Chrome Remote Desktop, RustDesk, Parsec, etc.) and allows clicks/keys through. Exit via hotkey or tray menu (not applied to Auto Blackout).", "手動黑屏時對遠端畫面擷取隱藏黑幕並點擊穿透，本機全黑但遠端可正常操作；解除請按熱鍵或點系統匣（自動黑屏不套用穿透以防盲打）。"); } }
+        public static string TipRemotePassthroughUnsupported { get { return T("Requires Windows 10 version 2004 (Build 19041) or Windows 11 for WDA_EXCLUDEFROMCAPTURE.", "需 Windows 10 2004（Build 19041）或 Windows 11 才支援 WDA_EXCLUDEFROMCAPTURE。"); } }
         public static string MenuRunAtStartup { get { return T("Run at Startup", "開機自動啟動"); } }
         public static string MenuLanguage { get { return T("Language", "語言 (Language)"); } }
         public static string MenuLangAuto { get { return T("Auto (System)", "自動 (跟隨系統)"); } }
@@ -148,6 +156,14 @@ namespace BlackScreenTool
         }
         public static string BalloonRecoveryTitle { get { return T("BlackScreen Brightness Recovered", "BlackScreen 亮度救援"); } }
         public static string BalloonRecoveryBody { get { return T("Detected an unexpected exit; screen brightness has been restored.", "偵測到上次異常結束，已自動還原螢幕亮度。"); } }
+        public static string BalloonRdpSkippedTitle { get { return T("RDP Session Detected", "偵測到遠端桌面 (RDP)"); } }
+        public static string BalloonRdpSkippedBody { get { return T("Blackout skipped in a native Remote Desktop (RDP) session per current display/remote settings.", "目前處於 Windows 原生遠端桌面 (RDP) 工作階段，已依目前設定略過黑屏以避免遮蔽遠端畫面。"); } }
+        public static string BalloonNoPhysicalTitle { get { return T("No Physical Monitors Found", "未偵測到實體螢幕"); } }
+        public static string BalloonNoPhysicalBody { get { return T("All active displays are wireless/virtual; blackout skipped per 'Physical Monitors Only'.", "目前作用中的螢幕皆為無線或虛擬螢幕，已依「僅黑屏實體螢幕」設定略過黑屏。"); } }
+        public static string BalloonPassthroughUnsupportedTitle { get { return T("Remote Passthrough Unsupported", "不支援遠端穿透模式"); } }
+        public static string BalloonPassthroughUnsupportedBody { get { return T("SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) failed or OS is below Windows 10 2004 (Build 19041). Blackout canceled to avoid blinding your remote session.", "系統不支援遠端穿透擷取排除（需 Windows 10 2004 / Build 19041 以上），已取消本次黑屏以避免遮蔽遠端畫面。"); } }
+        public static string BalloonPassthroughNeedsHotkeyTitle { get { return T("Valid Hotkey Required", "需要先設定可用熱鍵"); } }
+        public static string BalloonPassthroughNeedsHotkeyBody { get { return T("Remote Passthrough disables key/mouse wake, so a working global hotkey is required before entering blackout. Right-click tray -> Set Hotkey.", "遠端穿透模式停用鍵鼠喚醒，必須先設定可用的全域熱鍵才可進入（避免本機無法解除）。請右鍵系統匣 -> 設定熱鍵。"); } }
 
         // Errors
         public static string ErrShutdownRestore(string msg) { return T("Shutdown restore error: " + msg, "退出還原異常: " + msg); }
@@ -181,7 +197,24 @@ namespace BlackScreenTool
     {
         public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
+
+        public const int WS_EX_TRANSPARENT = 0x00000020;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_LAYERED = 0x00080000;
+        public const int WS_EX_NOACTIVATE = 0x08000000;
+        public const uint LWA_ALPHA = 0x00000002;
+        public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+
+        public const uint QDC_ONLY_ACTIVE_PATHS = 0x00000002;
+        public const int ERROR_INSUFFICIENT_BUFFER = 122;
+        public const int DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
+        public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_OTHER = 0xFFFFFFFFu;
+        public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST = 15u;
+        public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL = 17u;
 
         public const int WM_KEYDOWN = 0x0100;
         public const int WM_SYSKEYDOWN = 0x0104;
@@ -259,6 +292,97 @@ namespace BlackScreenTool
             QUNS_APP = 7
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LUID
+        {
+            public uint LowPart;
+            public int HighPart;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DISPLAYCONFIG_RATIONAL
+        {
+            public uint Numerator;
+            public uint Denominator;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DISPLAYCONFIG_PATH_SOURCE_INFO
+        {
+            public LUID adapterId;
+            public uint id;
+            public uint modeInfoIdx;
+            public uint statusFlags;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DISPLAYCONFIG_PATH_TARGET_INFO
+        {
+            public LUID adapterId;
+            public uint id;
+            public uint modeInfoIdx;
+            public uint outputTechnology;
+            public uint rotation;
+            public uint scaling;
+            public DISPLAYCONFIG_RATIONAL refreshRate;
+            public uint scanLineOrdering;
+            [MarshalAs(UnmanagedType.Bool)]
+            public bool targetAvailable;
+            public uint statusFlags;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DISPLAYCONFIG_PATH_INFO
+        {
+            public DISPLAYCONFIG_PATH_SOURCE_INFO sourceInfo;
+            public DISPLAYCONFIG_PATH_TARGET_INFO targetInfo;
+            public uint flags;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DISPLAYCONFIG_MODE_INFO
+        {
+            public uint infoType;
+            public uint id;
+            public LUID adapterId;
+            // Blittable 48-byte payload (6 x 8-byte ulongs) matching native 64-byte / 8-byte-aligned union
+            private ulong _d0;
+            private ulong _d1;
+            private ulong _d2;
+            private ulong _d3;
+            private ulong _d4;
+            private ulong _d5;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct RTL_OSVERSIONINFOW
+        {
+            public uint dwOSVersionInfoSize;
+            public uint dwMajorVersion;
+            public uint dwMinorVersion;
+            public uint dwBuildNumber;
+            public uint dwPlatformId;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string szCSDVersion;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DISPLAYCONFIG_DEVICE_INFO_HEADER
+        {
+            public int type;
+            public uint size;
+            public LUID adapterId;
+            public uint id;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct DISPLAYCONFIG_SOURCE_DEVICE_NAME
+        {
+            public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string viewGdiDeviceName;
+        }
+
         [DllImport("user32.dll")]
         public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiFlag);
 
@@ -279,6 +403,57 @@ namespace BlackScreenTool
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
+        [DllImport("user32.dll")]
+        public static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPathArrayElements, out uint numModeInfoArrayElements);
+
+        [DllImport("user32.dll")]
+        public static extern int QueryDisplayConfig(
+            uint flags,
+            ref uint numPathArrayElements,
+            [Out] DISPLAYCONFIG_PATH_INFO[] pathArray,
+            ref uint numModeInfoArrayElements,
+            [Out] DISPLAYCONFIG_MODE_INFO[] modeInfoArray,
+            IntPtr currentTopologyId);
+
+        [DllImport("user32.dll")]
+        public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME requestPacket);
+
+        [DllImport("ntdll.dll")]
+        public static extern int RtlGetVersion(ref RTL_OSVERSIONINFOW versionInformation);
+
+        private static bool? _excludeFromCaptureSupported;
+
+        // WDA_EXCLUDEFROMCAPTURE requires Windows 10 version 2004 (Build 19041) or later;
+        // older Windows 10 builds may silently downgrade to WDA_MONITOR (black box in capture) while returning TRUE.
+        public static bool IsExcludeFromCaptureSupported()
+        {
+            if (_excludeFromCaptureSupported.HasValue)
+            {
+                return _excludeFromCaptureSupported.Value;
+            }
+            try
+            {
+                var info = new RTL_OSVERSIONINFOW();
+                info.dwOSVersionInfoSize = (uint)Marshal.SizeOf(typeof(RTL_OSVERSIONINFOW));
+                if (RtlGetVersion(ref info) == 0)
+                {
+                    bool ok = (info.dwMajorVersion > 10) ||
+                              (info.dwMajorVersion == 10 && info.dwBuildNumber >= 19041);
+                    _excludeFromCaptureSupported = ok;
+                    return ok;
+                }
+            }
+            catch { }
+            _excludeFromCaptureSupported = false;
+            return false;
+        }
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -325,6 +500,91 @@ namespace BlackScreenTool
         public string DeviceKey;
         public string Description;
         public uint Brightness;
+    }
+
+    internal static class DisplayTopologyHelper
+    {
+        // Returns GDI device names (e.g. \\.\DISPLAY2) whose active display paths are strictly wireless/virtual.
+        // Note: INDIRECT_WIRED (16) is intentionally kept as physical to avoid skipping USB/DisplayLink wired docks.
+        public static HashSet<string> GetExcludedWirelessOrVirtualDevices()
+        {
+            var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                NativeMethods.DISPLAYCONFIG_PATH_INFO[] paths = null;
+                uint pathCount = 0;
+
+                for (int attempt = 0; attempt < 5; attempt++)
+                {
+                    uint modeCount;
+                    int err = NativeMethods.GetDisplayConfigBufferSizes(NativeMethods.QDC_ONLY_ACTIVE_PATHS, out pathCount, out modeCount);
+                    if (err != 0)
+                    {
+                        Trace.WriteLine("GetDisplayConfigBufferSizes failed: err=" + err);
+                        return excluded;
+                    }
+                    if (pathCount == 0) return excluded;
+
+                    paths = new NativeMethods.DISPLAYCONFIG_PATH_INFO[pathCount];
+                    var modes = new NativeMethods.DISPLAYCONFIG_MODE_INFO[modeCount];
+                    err = NativeMethods.QueryDisplayConfig(NativeMethods.QDC_ONLY_ACTIVE_PATHS, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+                    if (err == 0) break;
+                    if (err != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+                    {
+                        Trace.WriteLine("QueryDisplayConfig failed: err=" + err);
+                        return excluded;
+                    }
+                    paths = null;
+                    Thread.Sleep(20);
+                }
+
+                if (paths == null)
+                {
+                    Trace.WriteLine("QueryDisplayConfig exceeded retry limit on ERROR_INSUFFICIENT_BUFFER");
+                    return excluded;
+                }
+
+                var hasPhysical = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var hasVirtualOrWireless = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                for (int i = 0; i < pathCount; i++)
+                {
+                    var src = new NativeMethods.DISPLAYCONFIG_SOURCE_DEVICE_NAME();
+                    src.header.type = NativeMethods.DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+                    src.header.size = (uint)Marshal.SizeOf(typeof(NativeMethods.DISPLAYCONFIG_SOURCE_DEVICE_NAME));
+                    src.header.adapterId = paths[i].sourceInfo.adapterId;
+                    src.header.id = paths[i].sourceInfo.id;
+
+                    if (NativeMethods.DisplayConfigGetDeviceInfo(ref src) != 0) continue;
+                    string gdiName = src.viewGdiDeviceName;
+                    if (string.IsNullOrEmpty(gdiName)) continue;
+
+                    uint tech = paths[i].targetInfo.outputTechnology;
+                    bool isWirelessOrVirtual =
+                        tech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST ||
+                        tech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL ||
+                        tech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_OTHER;
+
+                    if (isWirelessOrVirtual)
+                        hasVirtualOrWireless.Add(gdiName);
+                    else
+                        hasPhysical.Add(gdiName);
+                }
+
+                foreach (string dev in hasVirtualOrWireless)
+                {
+                    if (!hasPhysical.Contains(dev))
+                    {
+                        excluded.Add(dev);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("GetExcludedWirelessOrVirtualDevices failed: " + ex.Message);
+            }
+            return excluded;
+        }
     }
 
     internal static class HotkeyFormatter
@@ -374,6 +634,7 @@ namespace BlackScreenTool
         private bool _desiredDimmed = false;
         private bool _desiredDimWmi = true;
         private bool _desiredDimDdc = true;
+        private HashSet<string> _desiredExcludedDevices = null;
         private bool _currentlyDimmed = false;
         private long _generation = 0;
         private bool _probeRequested = false;
@@ -442,14 +703,18 @@ namespace BlackScreenTool
             return loaded;
         }
 
-        public void RequestDimAsync(bool dimInternalWmi, bool dimExternalDdc)
+        public void RequestDimAsync(bool dimInternalWmi, bool dimExternalDdc, HashSet<string> excludedDevices)
         {
+            HashSet<string> snapshot = (excludedDevices != null && excludedDevices.Count > 0)
+                ? new HashSet<string>(excludedDevices, StringComparer.OrdinalIgnoreCase)
+                : null;
             lock (_stateLock)
             {
                 if (_stopping) return;
                 _desiredDimmed = true;
                 _desiredDimWmi = dimInternalWmi;
                 _desiredDimDdc = dimExternalDdc;
+                _desiredExcludedDevices = snapshot;
                 _generation++;
             }
             try { _signal.Set(); } catch (ObjectDisposedException) { }
@@ -508,6 +773,7 @@ namespace BlackScreenTool
                 bool wantDim;
                 bool wantWmi;
                 bool wantDdc;
+                HashSet<string> excludedDevices;
                 long gen;
 
                 lock (_stateLock)
@@ -517,6 +783,7 @@ namespace BlackScreenTool
                     wantDim = _desiredDimmed;
                     wantWmi = _desiredDimWmi;
                     wantDdc = _desiredDimDdc;
+                    excludedDevices = _desiredExcludedDevices;
                     gen = _generation;
 
                     if (!hasGenWork && _probeRequested && !_desiredDimmed)
@@ -531,7 +798,7 @@ namespace BlackScreenTool
                     processedGen = gen;
                     if (wantDim)
                     {
-                        ExecuteDim(gen, wantWmi, wantDdc);
+                        ExecuteDim(gen, wantWmi, wantDdc, excludedDevices);
                     }
                     else
                     {
@@ -637,7 +904,7 @@ namespace BlackScreenTool
             }
         }
 
-        private void ExecuteDim(long gen, bool dimInternalWmi, bool dimExternalDdc)
+        private void ExecuteDim(long gen, bool dimInternalWmi, bool dimExternalDdc, HashSet<string> excludedDevices)
         {
             lock (_ioLock)
             {
@@ -694,6 +961,10 @@ namespace BlackScreenTool
                             if (IsStale(gen)) return false;
 
                             string devName = GetSafeDeviceName(hMon);
+                            if (excludedDevices != null && excludedDevices.Contains(devName))
+                            {
+                                return true;
+                            }
                             uint count = 0;
                             if (NativeMethods.GetNumberOfPhysicalMonitorsFromHMONITOR(hMon, out count) && count > 0)
                             {
@@ -1220,33 +1491,94 @@ namespace BlackScreenTool
     internal sealed class BlackOverlayForm : Form
     {
         private readonly Action _onWake;
+        private readonly bool _passthroughMode;
+        private bool _passthroughRevealed = false;
 
-        public BlackOverlayForm(Rectangle bounds, Cursor blankCursor, Action onWake)
+        public BlackOverlayForm(Rectangle bounds, Cursor blankCursor, Action onWake, bool passthroughMode)
         {
             _onWake = onWake;
+            _passthroughMode = passthroughMode;
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.Black;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            KeyPreview = true;
-            Cursor = blankCursor;
+            KeyPreview = !passthroughMode;
+            if (!passthroughMode)
+            {
+                Cursor = blankCursor;
+            }
             Location = bounds.Location;
             Size = bounds.Size;
 
-            MouseDown += (s, e) => { if (_onWake != null) _onWake(); };
-            KeyDown += (s, e) =>
+            if (!passthroughMode)
             {
-                e.Handled = true;
-                e.SuppressKeyPress = true;
-                if (_onWake != null) _onWake();
-            };
+                MouseDown += (s, e) => { if (_onWake != null) _onWake(); };
+                KeyDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    if (_onWake != null) _onWake();
+                };
+            }
+        }
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return _passthroughMode; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                if (_passthroughMode)
+                {
+                    cp.ExStyle |= NativeMethods.WS_EX_LAYERED |
+                                  NativeMethods.WS_EX_TRANSPARENT |
+                                  NativeMethods.WS_EX_NOACTIVATE |
+                                  NativeMethods.WS_EX_TOOLWINDOW;
+                }
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (_passthroughMode)
+            {
+                // Start invisible (alpha=0) before first Show() so remote capture never sees a 1-frame black flash;
+                // if handle is later recreated after reveal, immediately re-apply affinity before setting alpha=255.
+                bool affinityOk = NativeMethods.SetWindowDisplayAffinity(Handle, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
+                byte alpha = (_passthroughRevealed && affinityOk) ? (byte)255 : (byte)0;
+                NativeMethods.SetLayeredWindowAttributes(Handle, 0, alpha, NativeMethods.LWA_ALPHA);
+            }
+        }
+
+        // Called after Show() registers the layered window with DWM: enforces capture exclusion first, then reveals opaque black
+        public bool FinalizePassthroughReveal()
+        {
+            if (!_passthroughMode) return true;
+            if (!NativeMethods.SetWindowDisplayAffinity(Handle, NativeMethods.WDA_EXCLUDEFROMCAPTURE))
+            {
+                Trace.WriteLine("SetWindowDisplayAffinity failed: err=" + Marshal.GetLastWin32Error());
+                return false;
+            }
+            if (!NativeMethods.SetLayeredWindowAttributes(Handle, 0, 255, NativeMethods.LWA_ALPHA))
+            {
+                Trace.WriteLine("SetLayeredWindowAttributes(255) failed: err=" + Marshal.GetLastWin32Error());
+                return false;
+            }
+            _passthroughRevealed = true;
+            return true;
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == NativeMethods.WM_KEYDOWN || m.Msg == NativeMethods.WM_SYSKEYDOWN)
+            if (!_passthroughMode && (m.Msg == NativeMethods.WM_KEYDOWN || m.Msg == NativeMethods.WM_SYSKEYDOWN))
             {
                 if ((m.LParam.ToInt64() & 0x40000000L) != 0)
                 {
@@ -1258,6 +1590,10 @@ namespace BlackScreenTool
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (_passthroughMode)
+            {
+                return base.ProcessCmdKey(ref msg, keyData);
+            }
             if ((msg.LParam.ToInt64() & 0x40000000L) != 0)
             {
                 return true;
@@ -1502,6 +1838,8 @@ namespace BlackScreenTool
         private const string SettingsRegPath = @"Software\BlackScreenTool";
         private const string KeepAwakeRegValue = "KeepAwake";
         private const string WakeOnMouseMoveRegValue = "WakeOnMouseMove";
+        private const string PhysicalMonitorsOnlyRegValue = "PhysicalMonitorsOnly";
+        private const string RemotePassthroughRegValue = "RemotePassthrough";
         private const string DimInternalWmiRegValue = "DimInternalWmi";
         private const string DimExternalDdcRegValue = "DimExternalDdc";
         private const string HotkeyModifiersRegValue = "HotkeyModifiers";
@@ -1528,6 +1866,8 @@ namespace BlackScreenTool
         private readonly ToolStripMenuItem _pauseFullscreenItem;
         private readonly ToolStripMenuItem _keepAwakeItem;
         private readonly ToolStripMenuItem _wakeOnMouseMoveItem;
+        private readonly ToolStripMenuItem _physicalOnlyItem;
+        private readonly ToolStripMenuItem _remotePassthroughItem;
         private readonly ToolStripMenuItem _dimInternalWmiItem;
         private readonly ToolStripMenuItem _dimExternalDdcItem;
         private readonly ToolStripMenuItem _startupItem;
@@ -1546,12 +1886,16 @@ namespace BlackScreenTool
         private readonly AppMessageWindow _messageWindow;
         private readonly System.Windows.Forms.Timer _idleTimer;
         private readonly System.Windows.Forms.Timer _wakeWatchTimer;
+        private readonly System.Windows.Forms.Timer _passthroughTopMostTimer;
+        private readonly System.Windows.Forms.Timer _displayChangeTimer;
 
         private uint _hotkeyModifiers;
         private Keys _hotkeyKey;
         private bool _hotkeyRegistered = false;
         private bool _keepAwakeEnabled = true;
         private bool _wakeOnMouseMoveEnabled = true;
+        private bool _physicalMonitorsOnly = false;
+        private bool _remotePassthroughEnabled = false;
         private bool _dimInternalWmiEnabled = true;
         private bool _dimExternalDdcEnabled = true;
         private int _idleMinutes = 0;
@@ -1559,6 +1903,7 @@ namespace BlackScreenTool
         private uint _idleBaseTick = 0;
         private uint _enteredTick = 0;
         private bool _enteredByAutoIdle = false;
+        private bool _enteredInPassthrough = false;
         private bool _mouseWakeOriginCaptured = false;
         private Point _mouseWakeOrigin = Point.Empty;
         private bool _hotkeyDialogOpen = false;
@@ -1580,6 +1925,8 @@ namespace BlackScreenTool
             _appIcon = LoadAppIcon();
             _keepAwakeEnabled = LoadBoolSetting(KeepAwakeRegValue, true);
             _wakeOnMouseMoveEnabled = LoadBoolSetting(WakeOnMouseMoveRegValue, true);
+            _physicalMonitorsOnly = LoadBoolSetting(PhysicalMonitorsOnlyRegValue, false);
+            _remotePassthroughEnabled = LoadBoolSetting(RemotePassthroughRegValue, false);
             _dimInternalWmiEnabled = LoadBoolSetting(DimInternalWmiRegValue, true);
             _dimExternalDdcEnabled = LoadBoolSetting(DimExternalDdcRegValue, true);
             _idleMinutes = LoadIntSetting(IdleMinutesRegValue, 0, 0, MaxIdleMinutes);
@@ -1590,7 +1937,10 @@ namespace BlackScreenTool
             _blackoutItem = new ToolStripMenuItem("", null, (s, e) =>
             {
                 if (_hotkeyDialogOpen || _idleDialogOpen) return;
-                EnterBlackScreen(_keepAwakeEnabled, false);
+                if (_isBlackedOut)
+                    ExitBlackScreen();
+                else
+                    EnterBlackScreen(_keepAwakeEnabled, false);
             });
             _setHotkeyItem = new ToolStripMenuItem("", null, OnOpenHotkeyDialog);
 
@@ -1610,6 +1960,8 @@ namespace BlackScreenTool
 
             _keepAwakeItem = new ToolStripMenuItem("", null, OnToggleKeepAwake) { Checked = _keepAwakeEnabled };
             _wakeOnMouseMoveItem = new ToolStripMenuItem("", null, OnToggleWakeOnMouseMove) { Checked = _wakeOnMouseMoveEnabled };
+            _physicalOnlyItem = new ToolStripMenuItem("", null, OnTogglePhysicalOnly) { Checked = _physicalMonitorsOnly };
+            _remotePassthroughItem = new ToolStripMenuItem("", null, OnToggleRemotePassthrough) { Checked = _remotePassthroughEnabled };
             _dimInternalWmiItem = new ToolStripMenuItem("", null, OnToggleDimInternalWmi) { Enabled = false };
             _dimExternalDdcItem = new ToolStripMenuItem("", null, OnToggleDimExternalDdc) { Enabled = false };
             _startupItem = new ToolStripMenuItem("", null, OnToggleStartup) { Checked = IsStartupEnabled() };
@@ -1631,6 +1983,8 @@ namespace BlackScreenTool
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_keepAwakeItem);
             _trayMenu.Items.Add(_wakeOnMouseMoveItem);
+            _trayMenu.Items.Add(_physicalOnlyItem);
+            _trayMenu.Items.Add(_remotePassthroughItem);
             _trayMenu.Items.Add(_dimInternalWmiItem);
             _trayMenu.Items.Add(_dimExternalDdcItem);
             _trayMenu.Items.Add(_startupItem);
@@ -1640,8 +1994,12 @@ namespace BlackScreenTool
             _trayMenu.Items.Add(_exitItem);
             _trayMenu.Opening += (s, e) =>
             {
+                UpdateTrayLabels();
+                _setHotkeyItem.Enabled = !_isBlackedOut;
                 _keepAwakeItem.Checked = _keepAwakeEnabled;
                 _wakeOnMouseMoveItem.Checked = _wakeOnMouseMoveEnabled;
+                _physicalOnlyItem.Checked = _physicalMonitorsOnly;
+                RefreshPassthroughMenuItem();
                 RefreshIdleMenuItems();
                 RefreshCapabilityMenuItems();
                 _startupItem.Checked = IsStartupEnabled();
@@ -1661,6 +2019,10 @@ namespace BlackScreenTool
             _idleTimer.Tick += OnIdleTimerTick;
             _wakeWatchTimer = new System.Windows.Forms.Timer { Interval = 150 };
             _wakeWatchTimer.Tick += OnWakeWatchTick;
+            _passthroughTopMostTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _passthroughTopMostTimer.Tick += OnPassthroughTopMostTick;
+            _displayChangeTimer = new System.Windows.Forms.Timer { Interval = 250 };
+            _displayChangeTimer.Tick += OnDisplayChangeDebounceTick;
             ResetIdleBaseline();
             UpdateIdleTimerState();
 
@@ -1699,6 +2061,10 @@ namespace BlackScreenTool
             _setHotkeyItem.Text = Strings.MenuSetHotkey;
             _keepAwakeItem.Text = Strings.MenuKeepAwake;
             _wakeOnMouseMoveItem.Text = Strings.MenuWakeOnMouseMove;
+            _wakeOnMouseMoveItem.ToolTipText = Strings.TipWakeOnMouseMove;
+            _physicalOnlyItem.Text = Strings.MenuPhysicalOnly;
+            _physicalOnlyItem.ToolTipText = Strings.TipPhysicalOnly;
+            RefreshPassthroughMenuItem();
             _startupItem.Text = Strings.MenuRunAtStartup;
             _languageMenu.Text = Strings.MenuLanguage;
             _langAutoItem.Text = Strings.MenuLangAuto;
@@ -1757,32 +2123,98 @@ namespace BlackScreenTool
         {
             if (_isBlackedOut) return;
 
-            int created = ShowBlackFormsForAllMonitors();
-            if (created == 0)
+            // Auto Blackout never uses Remote Passthrough to prevent blind input injection if user forgets it is enabled
+            bool usePassthrough = !triggeredByAutoIdle && _remotePassthroughEnabled;
+
+            // Protect native Windows RDP sessions when either Physical Monitors Only or Remote Passthrough is active
+            if ((_physicalMonitorsOnly || usePassthrough) && SystemInformation.TerminalServerSession)
             {
+                ResetIdleBaseline();
+                if (!triggeredByAutoIdle)
+                {
+                    _trayIcon.ShowBalloonTip(4000, Strings.BalloonRdpSkippedTitle, Strings.BalloonRdpSkippedBody, ToolTipIcon.Info);
+                }
                 return;
             }
 
+            if (usePassthrough)
+            {
+                if (!NativeMethods.IsExcludeFromCaptureSupported())
+                {
+                    ResetIdleBaseline();
+                    _trayIcon.ShowBalloonTip(5000, Strings.BalloonPassthroughUnsupportedTitle, Strings.BalloonPassthroughUnsupportedBody, ToolTipIcon.Warning);
+                    return;
+                }
+                if (!_hotkeyRegistered)
+                {
+                    ResetIdleBaseline();
+                    _trayIcon.ShowBalloonTip(5000, Strings.BalloonPassthroughNeedsHotkeyTitle, Strings.BalloonPassthroughNeedsHotkeyBody, ToolTipIcon.Warning);
+                    return;
+                }
+            }
+
+            HashSet<string> excludedDevices = _physicalMonitorsOnly
+                ? DisplayTopologyHelper.GetExcludedWirelessOrVirtualDevices()
+                : null;
+
+            bool affinityFailed;
+            List<Form> newForms = CreateBlackFormsForAllMonitors(excludedDevices, usePassthrough, out affinityFailed);
+            if (affinityFailed)
+            {
+                ResetIdleBaseline();
+                _trayIcon.ShowBalloonTip(5000, Strings.BalloonPassthroughUnsupportedTitle, Strings.BalloonPassthroughUnsupportedBody, ToolTipIcon.Warning);
+                return;
+            }
+            if (newForms.Count == 0)
+            {
+                ResetIdleBaseline();
+                if (!triggeredByAutoIdle && _physicalMonitorsOnly)
+                {
+                    _trayIcon.ShowBalloonTip(4000, Strings.BalloonNoPhysicalTitle, Strings.BalloonNoPhysicalBody, ToolTipIcon.Info);
+                }
+                return;
+            }
+
+            _blackForms.AddRange(newForms);
             _isBlackedOut = true;
             _enteredByAutoIdle = triggeredByAutoIdle;
+            _enteredInPassthrough = usePassthrough;
             _mouseWakeOriginCaptured = false;
             _enteredMs = _clock.ElapsedMilliseconds;
             _enteredTick = unchecked((uint)Environment.TickCount);
 
-            if (keepAwake)
+            ApplyExecutionState(keepAwake);
+
+            if (_enteredInPassthrough)
             {
-                NativeMethods.SetThreadExecutionState(
-                    NativeMethods.ES_CONTINUOUS |
-                    NativeMethods.ES_SYSTEM_REQUIRED |
-                    NativeMethods.ES_DISPLAY_REQUIRED);
+                _passthroughTopMostTimer.Start();
             }
             else
             {
-                NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
+                _wakeWatchTimer.Start();
             }
 
-            _wakeWatchTimer.Start();
-            _brightness.RequestDimAsync(_dimInternalWmiEnabled, _dimExternalDdcEnabled);
+            UpdateTrayLabels();
+            _brightness.RequestDimAsync(_dimInternalWmiEnabled, _dimExternalDdcEnabled, excludedDevices);
+        }
+
+        private static void ApplyExecutionState(bool keepAwake)
+        {
+            try
+            {
+                if (keepAwake)
+                {
+                    NativeMethods.SetThreadExecutionState(
+                        NativeMethods.ES_CONTINUOUS |
+                        NativeMethods.ES_SYSTEM_REQUIRED |
+                        NativeMethods.ES_DISPLAY_REQUIRED);
+                }
+                else
+                {
+                    NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
+                }
+            }
+            catch { }
         }
 
         public void ExitBlackScreen()
@@ -1790,17 +2222,16 @@ namespace BlackScreenTool
             if (!_isBlackedOut) return;
             _isBlackedOut = false;
             _enteredByAutoIdle = false;
+            _enteredInPassthrough = false;
             _wakeWatchTimer.Stop();
+            _passthroughTopMostTimer.Stop();
+            _displayChangeTimer.Stop();
             ResetIdleBaseline();
 
-            CloseBlackForms();
+            CloseFormsList(_blackForms);
+            UpdateTrayLabels();
 
-            try
-            {
-                NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
-            }
-            catch { }
-
+            ApplyExecutionState(false);
             _brightness.RequestRestoreAsync();
         }
 
@@ -1828,8 +2259,10 @@ namespace BlackScreenTool
             }
         }
 
-        private int ShowBlackFormsForAllMonitors()
+        private List<Form> CreateBlackFormsForAllMonitors(HashSet<string> excludedDevices, bool passthroughMode, out bool affinityFailed)
         {
+            affinityFailed = false;
+            var createdForms = new List<Form>();
             var rects = new List<NativeMethods.RECT>();
             NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref NativeMethods.RECT rect, IntPtr data) =>
             {
@@ -1837,6 +2270,10 @@ namespace BlackScreenTool
                 mi.cbSize = Marshal.SizeOf(typeof(NativeMethods.MONITORINFOEX));
                 if (NativeMethods.GetMonitorInfo(hMon, ref mi))
                 {
+                    if (excludedDevices != null && !string.IsNullOrEmpty(mi.szDevice) && excludedDevices.Contains(mi.szDevice))
+                    {
+                        return true;
+                    }
                     rects.Add(mi.rcMonitor);
                 }
                 else
@@ -1848,42 +2285,65 @@ namespace BlackScreenTool
 
             if (rects.Count == 0)
             {
-                return 0;
+                return createdForms;
             }
 
-            foreach (var r in rects)
-            {
-                int w = r.Right - r.Left;
-                int h = r.Bottom - r.Top;
-                var bounds = new Rectangle(r.Left, r.Top, w, h);
+            uint swpFlags = passthroughMode
+                ? (NativeMethods.SWP_SHOWWINDOW | NativeMethods.SWP_NOACTIVATE)
+                : NativeMethods.SWP_SHOWWINDOW;
 
-                var f = new BlackOverlayForm(bounds, _blankCursor, OnWakeRequested);
-                f.FormClosed += (s, e) =>
+            try
+            {
+                foreach (var r in rects)
                 {
-                    if (_isBlackedOut && !_rebuildingForms)
+                    int w = r.Right - r.Left;
+                    int h = r.Bottom - r.Top;
+                    var bounds = new Rectangle(r.Left, r.Top, w, h);
+
+                    var f = new BlackOverlayForm(bounds, _blankCursor, OnWakeRequested, passthroughMode);
+                    f.FormClosed += (s, e) =>
                     {
-                        ExitBlackScreen();
+                        if (_isBlackedOut && !_rebuildingForms)
+                        {
+                            ExitBlackScreen();
+                        }
+                    };
+
+                    createdForms.Add(f);
+                    f.Show();
+
+                    if (passthroughMode)
+                    {
+                        if (!f.FinalizePassthroughReveal())
+                        {
+                            affinityFailed = true;
+                            CloseFormsList(createdForms);
+                            return createdForms;
+                        }
                     }
-                };
 
-                _blackForms.Add(f);
-                f.Show();
-                NativeMethods.SetWindowPos(f.Handle, NativeMethods.HWND_TOPMOST, r.Left, r.Top, w, h, NativeMethods.SWP_SHOWWINDOW);
+                    NativeMethods.SetWindowPos(f.Handle, NativeMethods.HWND_TOPMOST, r.Left, r.Top, w, h, swpFlags);
+                }
+
+                if (!passthroughMode && createdForms.Count > 0)
+                {
+                    createdForms[0].Activate();
+                    NativeMethods.SetForegroundWindow(createdForms[0].Handle);
+                }
             }
-
-            if (_blackForms.Count > 0)
+            catch
             {
-                _blackForms[0].Activate();
-                NativeMethods.SetForegroundWindow(_blackForms[0].Handle);
+                CloseFormsList(createdForms);
+                throw;
             }
 
-            return _blackForms.Count;
+            return createdForms;
         }
 
-        private void CloseBlackForms()
+        private static void CloseFormsList(List<Form> forms)
         {
-            var formsCopy = new List<Form>(_blackForms);
-            _blackForms.Clear();
+            var formsCopy = new List<Form>(forms);
+            forms.Clear();
             foreach (var f in formsCopy)
             {
                 try
@@ -1950,18 +2410,86 @@ namespace BlackScreenTool
 
             BeginInvokeOnUi(() =>
             {
-                if (!_isBlackedOut) return;
-                _rebuildingForms = true;
-                try
-                {
-                    CloseBlackForms();
-                    ShowBlackFormsForAllMonitors();
-                }
-                finally
-                {
-                    _rebuildingForms = false;
-                }
+                if (_cleanedUp || !_isBlackedOut) return;
+                // Debounce rapid burst of DisplaySettingsChanged events (hotplug / resolution / HDR switches)
+                _displayChangeTimer.Stop();
+                _displayChangeTimer.Start();
             });
+        }
+
+        private void OnDisplayChangeDebounceTick(object sender, EventArgs e)
+        {
+            _displayChangeTimer.Stop();
+            if (_cleanedUp || !_isBlackedOut) return;
+
+            if ((_physicalMonitorsOnly || _enteredInPassthrough) && SystemInformation.TerminalServerSession)
+            {
+                ExitBlackScreen();
+                return;
+            }
+
+            bool affinityFailed = false;
+            List<Form> newForms = null;
+            _rebuildingForms = true;
+            try
+            {
+                HashSet<string> excluded = _physicalMonitorsOnly
+                    ? DisplayTopologyHelper.GetExcludedWirelessOrVirtualDevices()
+                    : null;
+
+                // Create new overlays BEFORE closing old overlays so local desktop never flashes exposed
+                newForms = CreateBlackFormsForAllMonitors(excluded, _enteredInPassthrough, out affinityFailed);
+                if (newForms.Count > 0 && !affinityFailed)
+                {
+                    var oldForms = new List<Form>(_blackForms);
+                    _blackForms.Clear();
+                    _blackForms.AddRange(newForms);
+                    CloseFormsList(oldForms);
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("Display rebuild failed: " + ex.Message);
+                _rebuildingForms = false;
+                ExitBlackScreen();
+                return;
+            }
+            finally
+            {
+                _rebuildingForms = false;
+            }
+
+            if (affinityFailed)
+            {
+                ExitBlackScreen();
+                _trayIcon.ShowBalloonTip(5000, Strings.BalloonPassthroughUnsupportedTitle, Strings.BalloonPassthroughUnsupportedBody, ToolTipIcon.Warning);
+            }
+            else if (newForms == null || newForms.Count == 0)
+            {
+                ExitBlackScreen();
+            }
+        }
+
+        private void OnPassthroughTopMostTick(object sender, EventArgs e)
+        {
+            if (_cleanedUp || !_isBlackedOut || !_enteredInPassthrough)
+            {
+                _passthroughTopMostTimer.Stop();
+                return;
+            }
+
+            for (int i = 0; i < _blackForms.Count; i++)
+            {
+                var f = _blackForms[i];
+                if (!f.IsDisposed && f.IsHandleCreated)
+                {
+                    NativeMethods.SetWindowPos(
+                        f.Handle,
+                        NativeMethods.HWND_TOPMOST,
+                        0, 0, 0, 0,
+                        NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+                }
+            }
         }
 
         private void OnSessionEnding(object sender, SessionEndingEventArgs e)
@@ -1984,6 +2512,19 @@ namespace BlackScreenTool
                 {
                     ResetIdleBaseline();
                     ExitBlackScreen();
+                });
+            }
+            else if (e.Reason == SessionSwitchReason.RemoteConnect ||
+                     e.Reason == SessionSwitchReason.ConsoleConnect)
+            {
+                BeginInvokeOnUi(() =>
+                {
+                    ResetIdleBaseline();
+                    if (_isBlackedOut && SystemInformation.TerminalServerSession &&
+                        (_physicalMonitorsOnly || _enteredInPassthrough))
+                    {
+                        ExitBlackScreen();
+                    }
                 });
             }
         }
@@ -2048,6 +2589,12 @@ namespace BlackScreenTool
             _keepAwakeEnabled = !_keepAwakeEnabled;
             _keepAwakeItem.Checked = _keepAwakeEnabled;
             SaveBoolSetting(KeepAwakeRegValue, _keepAwakeEnabled);
+            if (_isBlackedOut)
+            {
+                bool allowKeepAwake = _keepAwakeEnabled &&
+                    (!_enteredByAutoIdle || SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Offline);
+                ApplyExecutionState(allowKeepAwake);
+            }
             UpdateTrayLabels();
         }
 
@@ -2056,6 +2603,47 @@ namespace BlackScreenTool
             _wakeOnMouseMoveEnabled = !_wakeOnMouseMoveEnabled;
             _wakeOnMouseMoveItem.Checked = _wakeOnMouseMoveEnabled;
             SaveBoolSetting(WakeOnMouseMoveRegValue, _wakeOnMouseMoveEnabled);
+        }
+
+        private void OnTogglePhysicalOnly(object sender, EventArgs e)
+        {
+            _physicalMonitorsOnly = !_physicalMonitorsOnly;
+            _physicalOnlyItem.Checked = _physicalMonitorsOnly;
+            SaveBoolSetting(PhysicalMonitorsOnlyRegValue, _physicalMonitorsOnly);
+            if (_isBlackedOut)
+            {
+                ExitBlackScreen();
+            }
+        }
+
+        private void OnToggleRemotePassthrough(object sender, EventArgs e)
+        {
+            if (!NativeMethods.IsExcludeFromCaptureSupported()) return;
+            _remotePassthroughEnabled = !_remotePassthroughEnabled;
+            _remotePassthroughItem.Checked = _remotePassthroughEnabled;
+            SaveBoolSetting(RemotePassthroughRegValue, _remotePassthroughEnabled);
+            if (_isBlackedOut)
+            {
+                ExitBlackScreen();
+            }
+        }
+
+        private void RefreshPassthroughMenuItem()
+        {
+            if (NativeMethods.IsExcludeFromCaptureSupported())
+            {
+                _remotePassthroughItem.Text = Strings.MenuRemotePassthrough;
+                _remotePassthroughItem.Enabled = true;
+                _remotePassthroughItem.Checked = _remotePassthroughEnabled;
+                _remotePassthroughItem.ToolTipText = Strings.TipRemotePassthrough;
+            }
+            else
+            {
+                _remotePassthroughItem.Text = Strings.MenuRemotePassthroughUnsupported;
+                _remotePassthroughItem.Enabled = false;
+                _remotePassthroughItem.Checked = false;
+                _remotePassthroughItem.ToolTipText = Strings.TipRemotePassthroughUnsupported;
+            }
         }
 
         private void OnToggleDimInternalWmi(object sender, EventArgs e)
@@ -2128,6 +2716,7 @@ namespace BlackScreenTool
             bool isCustom = (_idleMinutes > 0 && !matchedPreset);
             _idleCustomItem.Text = Strings.MenuIdleCustom(_idleMinutes, isCustom);
             _idleCustomItem.Checked = isCustom;
+            _idleCustomItem.Enabled = !_isBlackedOut;
             _pauseFullscreenItem.Text = Strings.MenuPauseFullscreen;
             _pauseFullscreenItem.Checked = _pauseInFullscreen;
         }
@@ -2249,6 +2838,11 @@ namespace BlackScreenTool
                 bool allowKeepAwake = _keepAwakeEnabled &&
                     (SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Offline);
                 EnterBlackScreen(allowKeepAwake, true);
+                if (!_isBlackedOut)
+                {
+                    // Prevent 1 Hz retry loop if blackout was skipped (e.g. RDP or no physical monitors)
+                    ResetIdleBaseline();
+                }
             }
         }
 
@@ -2338,7 +2932,7 @@ namespace BlackScreenTool
         private void UpdateTrayLabels()
         {
             string hk = HotkeyFormatter.Format(_hotkeyModifiers, _hotkeyKey);
-            _blackoutItem.Text = Strings.MenuBlackout(hk);
+            _blackoutItem.Text = _isBlackedOut ? Strings.MenuExitBlackout(hk) : Strings.MenuBlackout(hk);
             _trayIcon.Text = Strings.TrayTooltip(hk, _keepAwakeEnabled, _idleMinutes);
         }
 
@@ -2573,6 +3167,8 @@ namespace BlackScreenTool
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
 
             try { _wakeWatchTimer.Stop(); _wakeWatchTimer.Dispose(); } catch { }
+            try { _passthroughTopMostTimer.Stop(); _passthroughTopMostTimer.Dispose(); } catch { }
+            try { _displayChangeTimer.Stop(); _displayChangeTimer.Dispose(); } catch { }
             try { _idleTimer.Stop(); _idleTimer.Dispose(); } catch { }
             try { _messageWindow.Dispose(); } catch { }
             try { _brightness.Dispose(); } catch { }
