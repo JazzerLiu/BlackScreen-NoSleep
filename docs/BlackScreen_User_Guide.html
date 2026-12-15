@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlackScreen-NoSleep 使用說明書（v1.5.0）</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --code-bg: #f1f5f9;
+      --code-text: #0f172a;
+      --hdr-bg: #0f172a;
+      --hdr-text: #f8fafc;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #60a5fa;
+      --accent-soft: #1e293b;
+      --code-bg: #1e293b;
+      --code-text: #e2e8f0;
+      --hdr-bg: #020617;
+      --hdr-text: #f8fafc;
+      --warn-bg: #451a03;
+      --warn-text: #fde68a;
+      --ok-bg: #052e16;
+      --ok-text: #86efac;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Microsoft JhengHei", "Noto Sans TC", "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.72;
+      font-size: 15px;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .brand {
+      background: var(--hdr-bg);
+      color: var(--hdr-text);
+      padding: 12px 14px;
+      border-radius: 10px;
+    }
+    .brand h1 { margin: 0; font-size: 15.5px; color: #f8fafc; border: none; padding: 0; }
+    .brand p { margin: 4px 0 0; font-size: 11.5px; color: #94a3b8; }
+    .btn {
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .toc-link {
+      display: block;
+      text-decoration: none;
+      color: var(--text);
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .toc-link:hover { background: var(--accent-soft); color: var(--accent); }
+    .main {
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 28px 32px 72px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px 28px;
+      margin-bottom: 24px;
+    }
+    h1 { margin-top: 0; font-size: 23px; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
+    h2 { margin-top: 22px; font-size: 18px; color: var(--accent); }
+    code {
+      font-family: Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+    blockquote {
+      margin: 14px 0;
+      padding: 12px 16px;
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 0 8px 8px 0;
+    }
+    blockquote.warn { border-left-color: #d97706; background: var(--warn-bg); color: var(--warn-text); }
+    blockquote.ok { border-left-color: #16a34a; background: var(--ok-bg); color: var(--ok-text); }
+    .table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: left; }
+    th { background: var(--surface-alt); font-weight: 700; }
+    tr:last-child td { border-bottom: none; }
+    th:last-child, td:last-child { border-right: none; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; }
+      .main { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>BlackScreen-NoSleep</h1>
+        <p>使用者快速說明書（v1.5.0）</p>
+      </div>
+      <button id="themeBtn" class="btn" type="button">切換深色模式</button>
+      <nav>
+        <a class="toc-link" href="#sec-start">1. 安裝與快速上手</a>
+        <a class="toc-link" href="#sec-menu">2. 右鍵選單功能說明</a>
+        <a class="toc-link" href="#sec-tips">3. 常見情境推薦設定</a>
+        <a class="toc-link" href="#sec-faq">4. 注意事項與異常救援</a>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <section class="card" id="sec-start">
+        <h1>1. 安裝與快速上手</h1>
+        <p>
+          <strong>BlackScreen-NoSleep</strong> 是一款免安裝、極輕量的 Windows 10/11 螢幕純黑工具。它能讓筆電與外接螢幕一鍵變黑並降低實體背光，同時<strong>不會觸發筆電進入睡眠、不斷網、不鎖定帳號</strong>。
+        </p>
+        <ol>
+          <li><strong>先解壓縮再執行：</strong>若您下載的是 <code>.zip</code> 壓縮檔，請先完整解壓縮到固定資料夾（例如 <code>C:\Tools\BlackScreen-NoSleep\</code>），切勿直接在壓縮檔預覽內點開。</li>
+          <li><strong>啟動程式：</strong>雙擊 <code>BlackScreen.exe</code>，右下角系統匣會出現小螢幕圖示。</li>
+          <li><strong>進入黑屏：</strong>按下預設熱鍵 <code>Ctrl + Alt + F7</code>（或右鍵系統匣圖示點「黑屏」）。</li>
+          <li><strong>喚醒螢幕：</strong>按任意鍵、點擊滑鼠、移動滑鼠（預設超過一定距離才喚醒防誤觸），或再按一次熱鍵即可瞬間恢復畫面與原本亮度。</li>
+        </ol>
+      </section>
+
+      <section class="card" id="sec-menu">
+        <h1>2. 右鍵選單功能說明</h1>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>選單項目</th>
+                <th>用途說明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>黑屏 / 解除黑屏</strong></td>
+                <td>手動切換黑屏狀態。</td>
+              </tr>
+              <tr>
+                <td><strong>設定熱鍵...</strong></td>
+                <td>按下任意 <code>Ctrl / Alt / Shift + 按鍵</code> 即可自訂專屬熱鍵，若與其他軟體衝突會即時提醒。</td>
+              </tr>
+              <tr>
+                <td><strong>自動黑屏</strong></td>
+                <td>設定電腦閒置多久後自動黑屏（1～30 分鐘或自訂 1～1440 分鐘），可勾選「全螢幕／遊戲時暫停」避免看影片中斷；筆電使用電池時不會阻擋系統睡眠。</td>
+              </tr>
+              <tr>
+                <td><strong>黑屏時防止睡眠</strong></td>
+                <td>勾選後（預設開啟），黑屏期間不會因閒置而關閉螢幕或進入睡眠，解除黑屏即恢復正常。</td>
+              </tr>
+              <tr>
+                <td><strong>滑鼠移動喚醒</strong></td>
+                <td>勾選後（預設開啟），正常移動滑鼠即可喚醒，同時會過濾輕微震動或滑鼠感測器雜訊。</td>
+              </tr>
+              <tr>
+                <td><strong>僅黑屏實體螢幕</strong></td>
+                <td>只黑屏筆電與實體線接的螢幕，略過無線延伸螢幕（如 Miracast）與虛擬螢幕，並自動保護遠端桌面（RDP）。</td>
+              </tr>
+              <tr>
+                <td><strong>遠端穿透模式</strong></td>
+                <td>讓本機實體螢幕維持全黑，但遠端軟體（如 Chrome 遠端、RustDesk、Parsec、ASUS GlideX）仍可正常看到桌面與點擊操作；此模式下改由按熱鍵或系統匣解除。</td>
+              </tr>
+              <tr>
+                <td><strong>穿透模式隱藏系統游標</strong></td>
+                <td>須先開啟「遠端穿透模式」才可勾選；開啟後可連本機黑屏上的游標一起隱藏，達成 100% 純黑（注意：會同步隱藏無線延伸螢幕上的游標，部分遠端軟體的游標也可能跟著隱藏）。</td>
+              </tr>
+              <tr>
+                <td><strong>降低內建／外接螢幕背光</strong></td>
+                <td>自動偵測您的筆電與外接螢幕是否支援背光調整；不支援時會自動反灰停用。</td>
+              </tr>
+              <tr>
+                <td><strong>開機自動啟動 / 語言</strong></td>
+                <td>可自由勾選開機常駐，並支援自動跟隨系統語言或手動切換「English / 繁體中文」。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="sec-tips">
+        <h1>3. 常見情境推薦設定</h1>
+        <ul>
+          <li><strong>掛機下載／跑 AI 運算：</strong>勾選「黑屏時防止睡眠」＋「降低內建/外接螢幕背光」，按 <code>Ctrl + Alt + F7</code> 即可安心離開。</li>
+          <li><strong>遠端回家操作電腦（防旁人偷看）：</strong>勾選「遠端穿透模式」（若測試您用的遠端軟體仍能看見鼠標，可加勾「穿透模式隱藏系統游標」）。</li>
+          <li><strong>無線延伸螢幕輔助作業：</strong>勾選「僅黑屏實體螢幕」＋「遠端穿透模式」（不勾隱藏游標），即可保持主螢幕全黑、專心操作無線延伸螢幕。</li>
+        </ul>
+      </section>
+
+      <section class="card" id="sec-faq">
+        <h1>4. 注意事項與異常救援</h1>
+        <blockquote class="ok">
+          <p><strong>亮度與游標自動救援：</strong>若在黑屏期間遇到程式被工作管理員強制結束或異常中斷，只要<strong>重新啟動 <code>BlackScreen.exe</code></strong>，程式就會自動偵測並將螢幕亮度與系統游標救回正常狀態。</p>
+        </blockquote>
+        <blockquote class="warn">
+          <p><strong>使用提醒：</strong><br/>
+          1. <strong>純黑不等於斷電：</strong>在全暗房間中，IPS 面板仍可能有極微弱底光，這是為了換取不斷網與瞬間喚醒的正常現象。<br/>
+          2. <strong>工作管理員視窗焦點：</strong>若當下點在「以系統管理員身分執行」的視窗，熱鍵可能會被 Windows 略過，點一下桌面再按即可。<br/>
+          3. <strong>無游標純鍵盤救援：</strong>若不慎於隱藏游標狀態強制關閉程式，可按鍵盤 <code>Win</code> 鍵輸入 <code>BlackScreen</code> 按 Enter 啟動即可立刻恢復游標（或登出重新登入）。</p>
+        </blockquote>
+        <h2>完整移除方式</h2>
+        <p>於系統匣右鍵取消勾選「開機自動啟動」並點「退出」，直接刪除整個資料夾即可（設定檔位於 <code>HKCU\Software\BlackScreenTool</code> 與 <code>%LOCALAPPDATA%\BlackScreenTool</code>，可依需求自行刪除）。</p>
+      </section>
+    </main>
+  </div>
+  <script>
+    const LS_KEY = "blackscreen_user_theme";
+    const btn = document.getElementById("themeBtn");
+    function setTheme(t) {
+      if (t === "dark") {
+        document.documentElement.setAttribute("data-theme", "dark");
+        btn.textContent = "切換淺色模式";
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+        btn.textContent = "切換深色模式";
+      }
+    }
+    try { setTheme(localStorage.getItem(LS_KEY) || ""); } catch {}
+    btn.addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "" : "dark";
+      setTheme(next);
+      try { localStorage.setItem(LS_KEY, next); } catch {}
+    });
+  </script>
+</body>
+</html>
