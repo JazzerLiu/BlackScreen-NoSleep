@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("BlackScreen-NoSleep")]
 [assembly: AssemblyDescription("Multi-monitor pure black overlay with WMI & DDC/CI backlight dimming (no Modern Standby sleep)")]
 [assembly: AssemblyProduct("BlackScreen-NoSleep")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace BlackScreenTool
 {
@@ -201,6 +201,29 @@ namespace BlackScreenTool
         public static string IdleDlgTitle { get { return T("Custom Auto Blackout", "自訂自動黑屏時間"); } }
         public static string IdleDlgPrompt { get { return T("Black out screens after idle for (1 - 1440 minutes):", "系統閒置多久後自動黑屏（1 ～ 1440 分鐘）："); } }
         public static string IdleDlgUnit { get { return T("minutes", "分鐘"); } }
+
+        // StatusPopupForm
+        public static string PopupStateIdle { get { return T("Not Blacked Out", "未黑屏"); } }
+        public static string PopupStateBlackedOut { get { return T("Black Screen Active", "黑屏中"); } }
+        public static string PopupStatePassthrough { get { return T("Remote Passthrough Active", "遠端穿透黑屏中"); } }
+        public static string PopupSummaryKeepAwake(bool on) { return T("Keep Awake: " + (on ? "On" : "Off"), "防睡眠：" + (on ? "開" : "關")); }
+        public static string PopupSummaryAutoIdle(int minutes)
+        {
+            if (minutes <= 0) return T("Auto: Off", "自動黑屏：關");
+            return T("Auto: " + minutes + "m", "自動黑屏：" + minutes + " 分");
+        }
+        public static string PopupSummaryPhysicalOnly(bool on) { return T("Physical Only: " + (on ? "On" : "Off"), "僅實體：" + (on ? "開" : "關")); }
+        public static string PopupSummaryHideCursor(bool on) { return T("Hide Cursor: " + (on ? "On" : "Off"), "隱藏游標：" + (on ? "開" : "關")); }
+        public static string KindInternal { get { return T("Internal", "內建"); } }
+        public static string KindWired { get { return T("Wired", "實體外接"); } }
+        public static string KindMiracast { get { return T("Wireless", "無線延伸"); } }
+        public static string KindVirtual { get { return T("Virtual", "虛擬延伸"); } }
+        public static string KindRdp { get { return T("RDP", "遠端桌面"); } }
+        public static string KindOther { get { return T("Display", "螢幕"); } }
+        public static string MonStateActive { get { return T("Active", "顯示中"); } }
+        public static string MonStateBlackedOut { get { return T("Blacked Out", "已黑屏"); } }
+        public static string MonStatePassthrough { get { return T("Passthrough", "穿透黑屏"); } }
+        public static string MonStateSkipped { get { return T("Not Blacked Out (Skipped)", "未黑屏 (已略過)"); } }
     }
 
     internal static class NativeMethods
@@ -222,6 +245,7 @@ namespace BlackScreenTool
         public const uint QDC_ONLY_ACTIVE_PATHS = 0x00000002;
         public const int ERROR_INSUFFICIENT_BUFFER = 122;
         public const int DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
+        public const int DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
         public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_OTHER = 0xFFFFFFFFu;
         public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST = 15u;
         public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL = 17u;
@@ -393,6 +417,21 @@ namespace BlackScreenTool
             public string viewGdiDeviceName;
         }
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct DISPLAYCONFIG_TARGET_DEVICE_NAME
+        {
+            public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+            public uint flags;
+            public uint outputTechnology;
+            public ushort edidManufactureId;
+            public ushort edidProductCodeId;
+            public uint connectorInstance;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+            public string monitorFriendlyDeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string monitorDevicePath;
+        }
+
         [DllImport("user32.dll")]
         public static extern bool SetProcessDpiAwarenessContext(IntPtr dpiFlag);
 
@@ -434,6 +473,9 @@ namespace BlackScreenTool
 
         [DllImport("user32.dll")]
         public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME requestPacket);
+
+        [DllImport("user32.dll")]
+        public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_DEVICE_NAME requestPacket);
 
         [DllImport("ntdll.dll")]
         public static extern int RtlGetVersion(ref RTL_OSVERSIONINFOW versionInformation);
@@ -723,8 +765,135 @@ namespace BlackScreenTool
         }
     }
 
+    internal enum DisplayKind
+    {
+        Internal,
+        Wired,
+        Miracast,
+        Virtual,
+        Rdp,
+        Other
+    }
+
+    internal sealed class DisplayInfo
+    {
+        public string GdiDeviceName;
+        public string FriendlyName;
+        public DisplayKind Kind;
+    }
+
     internal static class DisplayTopologyHelper
     {
+        private static bool IsPhysicalKind(DisplayKind kind)
+        {
+            return kind == DisplayKind.Internal || kind == DisplayKind.Wired;
+        }
+
+        private static DisplayKind MapOutputTechnology(uint tech)
+        {
+            if (tech == 0x80000000u || tech == 6u || tech == 11u || tech == 13u) return DisplayKind.Internal;
+            if (tech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST) return DisplayKind.Miracast;
+            if (tech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL) return DisplayKind.Virtual;
+            if (tech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_OTHER) return DisplayKind.Other;
+            return DisplayKind.Wired;
+        }
+
+        public static Dictionary<string, DisplayInfo> GetActiveDisplayInfos()
+        {
+            var map = new Dictionary<string, DisplayInfo>(StringComparer.OrdinalIgnoreCase);
+            bool isRdp = SystemInformation.TerminalServerSession;
+            try
+            {
+                NativeMethods.DISPLAYCONFIG_PATH_INFO[] paths = null;
+                uint pathCount = 0;
+
+                for (int attempt = 0; attempt < 5; attempt++)
+                {
+                    uint modeCount;
+                    int err = NativeMethods.GetDisplayConfigBufferSizes(NativeMethods.QDC_ONLY_ACTIVE_PATHS, out pathCount, out modeCount);
+                    if (err != 0)
+                    {
+                        Trace.WriteLine("GetDisplayConfigBufferSizes failed: err=" + err);
+                        return map;
+                    }
+                    if (pathCount == 0) return map;
+
+                    paths = new NativeMethods.DISPLAYCONFIG_PATH_INFO[pathCount];
+                    var modes = new NativeMethods.DISPLAYCONFIG_MODE_INFO[modeCount];
+                    err = NativeMethods.QueryDisplayConfig(NativeMethods.QDC_ONLY_ACTIVE_PATHS, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+                    if (err == 0) break;
+                    if (err != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+                    {
+                        Trace.WriteLine("QueryDisplayConfig failed: err=" + err);
+                        return map;
+                    }
+                    paths = null;
+                    Thread.Sleep(20);
+                }
+
+                if (paths == null)
+                {
+                    Trace.WriteLine("QueryDisplayConfig exceeded retry limit on ERROR_INSUFFICIENT_BUFFER");
+                    return map;
+                }
+
+                for (int i = 0; i < pathCount; i++)
+                {
+                    var src = new NativeMethods.DISPLAYCONFIG_SOURCE_DEVICE_NAME();
+                    src.header.type = NativeMethods.DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+                    src.header.size = (uint)Marshal.SizeOf(typeof(NativeMethods.DISPLAYCONFIG_SOURCE_DEVICE_NAME));
+                    src.header.adapterId = paths[i].sourceInfo.adapterId;
+                    src.header.id = paths[i].sourceInfo.id;
+
+                    if (NativeMethods.DisplayConfigGetDeviceInfo(ref src) != 0) continue;
+                    string gdiName = src.viewGdiDeviceName;
+                    if (string.IsNullOrEmpty(gdiName)) continue;
+
+                    string friendly = string.Empty;
+                    var tgt = new NativeMethods.DISPLAYCONFIG_TARGET_DEVICE_NAME();
+                    tgt.header.type = NativeMethods.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+                    tgt.header.size = (uint)Marshal.SizeOf(typeof(NativeMethods.DISPLAYCONFIG_TARGET_DEVICE_NAME));
+                    tgt.header.adapterId = paths[i].targetInfo.adapterId;
+                    tgt.header.id = paths[i].targetInfo.id;
+                    if (NativeMethods.DisplayConfigGetDeviceInfo(ref tgt) == 0)
+                    {
+                        friendly = (tgt.monitorFriendlyDeviceName ?? string.Empty).Trim();
+                    }
+
+                    DisplayKind kind = isRdp ? DisplayKind.Rdp : MapOutputTechnology(paths[i].targetInfo.outputTechnology);
+
+                    DisplayInfo existing;
+                    if (!map.TryGetValue(gdiName, out existing))
+                    {
+                        map[gdiName] = new DisplayInfo
+                        {
+                            GdiDeviceName = gdiName,
+                            FriendlyName = friendly,
+                            Kind = kind
+                        };
+                    }
+                    else
+                    {
+                        // In clone mode (physical + virtual/wireless sharing same GDI device), prefer physical kind
+                        if (!isRdp && !IsPhysicalKind(existing.Kind) && IsPhysicalKind(kind))
+                        {
+                            existing.Kind = kind;
+                            if (!string.IsNullOrEmpty(friendly)) existing.FriendlyName = friendly;
+                        }
+                        else if (string.IsNullOrEmpty(existing.FriendlyName) && !string.IsNullOrEmpty(friendly))
+                        {
+                            existing.FriendlyName = friendly;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("GetActiveDisplayInfos failed: " + ex.Message);
+            }
+            return map;
+        }
+
         // Returns GDI device names (e.g. \\.\DISPLAY2) whose active display paths are strictly wireless/virtual.
         // Note: INDIRECT_WIRED (16) is intentionally kept as physical to avoid skipping USB/DisplayLink wired docks.
         public static HashSet<string> GetExcludedWirelessOrVirtualDevices()
@@ -865,10 +1034,42 @@ namespace BlackScreenTool
         private bool _stopping = false;
         private bool _disposed = false;
         private string _lastError = null;
+        private bool _stateWmiDimmed = false;
+        private HashSet<string> _stateDdcDimmedDevices = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public string LastError
         {
             get { lock (_stateLock) { return _lastError; } }
+        }
+
+        public void GetDimmedSnapshot(out bool wmiDimmed, out HashSet<string> ddcDimmedDevices)
+        {
+            lock (_stateLock)
+            {
+                wmiDimmed = _stateWmiDimmed;
+                ddcDimmedDevices = new HashSet<string>(_stateDdcDimmedDevices, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        private void UpdateDimmedSnapshotLocked()
+        {
+            bool wmi = _currentlyDimmed && _wmiSaved.Count > 0;
+            var ddc = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (_currentlyDimmed)
+            {
+                for (int i = 0; i < _ddcSaved.Count; i++)
+                {
+                    string key = _ddcSaved[i].DeviceKey;
+                    if (string.IsNullOrEmpty(key)) continue;
+                    int sep = key.IndexOf('|');
+                    ddc.Add(sep > 0 ? key.Substring(0, sep) : key);
+                }
+            }
+            lock (_stateLock)
+            {
+                _stateWmiDimmed = wmi;
+                _stateDdcDimmedDevices = ddc;
+            }
         }
 
         public void GetCapabilities(out bool probeCompleted, out bool wmiSupported, out string[] ddcMonitorNames)
@@ -968,6 +1169,7 @@ namespace BlackScreenTool
                     RestoreWmiLocked();
                     bool ddcDone = RestoreDdcOnceLocked();
                     _currentlyDimmed = false;
+                    UpdateDimmedSnapshotLocked();
                     if (_wmiSaved.Count == 0 && ddcDone)
                     {
                         DeleteRecoveryFileLocked();
@@ -1255,12 +1457,14 @@ namespace BlackScreenTool
                     RestoreWmiLocked();
                     bool ddcDone = RestoreDdcOnceLocked();
                     _currentlyDimmed = false;
+                    UpdateDimmedSnapshotLocked();
                     if (_wmiSaved.Count == 0 && ddcDone) DeleteRecoveryFileLocked();
                     else SaveRecoveryFileLocked();
                     return;
                 }
 
                 _currentlyDimmed = true;
+                UpdateDimmedSnapshotLocked();
                 SetError(null);
             }
         }
@@ -1271,6 +1475,7 @@ namespace BlackScreenTool
             lock (_ioLock)
             {
                 _currentlyDimmed = false;
+                UpdateDimmedSnapshotLocked();
                 RestoreWmiLocked();
                 ddcPending = !RestoreDdcOnceLocked();
                 if (_wmiSaved.Count == 0 && !ddcPending)
@@ -2053,6 +2258,249 @@ namespace BlackScreenTool
         }
     }
 
+    internal sealed class StatusPopupForm : Form
+    {
+        internal sealed class MonitorRowData
+        {
+            public string Label;
+            public string StateText;
+            public Color StateColor;
+        }
+
+        private static readonly Color BgColor = Color.FromArgb(24, 24, 30);
+        private static readonly Color BorderColor = Color.FromArgb(65, 72, 86);
+        private static readonly Color DividerColor = Color.FromArgb(52, 58, 70);
+        private static readonly Color TextPrimary = Color.FromArgb(236, 240, 246);
+        private static readonly Color TextMuted = Color.FromArgb(160, 168, 184);
+        private static readonly Color DotIdle = Color.FromArgb(88, 196, 130);
+        private static readonly Color DotBlackout = Color.FromArgb(255, 168, 76);
+        private static readonly Color DotPassthrough = Color.FromArgb(100, 180, 255);
+        private static readonly Color StateSkippedColor = Color.FromArgb(150, 158, 172);
+
+        private readonly System.Windows.Forms.Timer _dismissTimer;
+        private readonly Font _headerFont;
+        private readonly Font _summaryFont;
+        private readonly Font _rowFont;
+        private readonly Font _rowBoldFont;
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+
+        public StatusPopupForm(
+            bool isBlackedOut,
+            bool isPassthrough,
+            string hotkeyText,
+            bool keepAwake,
+            int idleMinutes,
+            bool physicalOnly,
+            bool hideCursor,
+            List<MonitorRowData> rows)
+        {
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            TopMost = true;
+            BackColor = BgColor;
+            ForeColor = TextPrimary;
+            DoubleBuffered = true;
+
+            _headerFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            _summaryFont = new Font("Segoe UI", 8.25f, FontStyle.Regular);
+            _rowFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+            _rowBoldFont = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+
+            _dismissTimer = new System.Windows.Forms.Timer { Interval = 3500 };
+            _dismissTimer.Tick += (s, e) => Close();
+
+            int width = 340;
+            int padX = 14;
+            int y = 12;
+
+            Color dotColor = isBlackedOut ? (isPassthrough ? DotPassthrough : DotBlackout) : DotIdle;
+            string headerText = isBlackedOut
+                ? (isPassthrough ? Strings.PopupStatePassthrough : Strings.PopupStateBlackedOut)
+                : Strings.PopupStateIdle;
+
+            var lblDot = new Label
+            {
+                Text = "\u25CF",
+                Font = _headerFont,
+                ForeColor = dotColor,
+                BackColor = Color.Transparent,
+                AutoSize = true,
+                Location = new Point(padX, y)
+            };
+            var lblHeader = new Label
+            {
+                Text = headerText,
+                Font = _headerFont,
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent,
+                AutoSize = true,
+                Location = new Point(padX + 18, y)
+            };
+            var lblHotkey = new Label
+            {
+                Text = hotkeyText,
+                Font = _summaryFont,
+                ForeColor = TextMuted,
+                BackColor = Color.Transparent,
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleRight
+            };
+
+            Controls.Add(lblDot);
+            Controls.Add(lblHeader);
+            Controls.Add(lblHotkey);
+            lblHotkey.Location = new Point(width - padX - lblHotkey.PreferredWidth, y + 2);
+            y += 24;
+
+            string secondPart = isPassthrough
+                ? Strings.PopupSummaryHideCursor(hideCursor)
+                : Strings.PopupSummaryPhysicalOnly(physicalOnly);
+            string summary = Strings.PopupSummaryKeepAwake(keepAwake) + "  |  " +
+                             Strings.PopupSummaryAutoIdle(idleMinutes) + "  |  " +
+                             secondPart;
+            var lblSummary = new Label
+            {
+                Text = summary,
+                Font = _summaryFont,
+                ForeColor = TextMuted,
+                BackColor = Color.Transparent,
+                AutoSize = false,
+                Size = new Size(width - padX * 2, 18),
+                AutoEllipsis = true,
+                Location = new Point(padX, y)
+            };
+            Controls.Add(lblSummary);
+            y += 22;
+
+            var divider = new Panel
+            {
+                BackColor = DividerColor,
+                Location = new Point(padX, y),
+                Size = new Size(width - padX * 2, 1)
+            };
+            Controls.Add(divider);
+            y += 9;
+
+            if (rows != null && rows.Count > 0)
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    var r = rows[i];
+                    var lblState = new Label
+                    {
+                        Text = r.StateText,
+                        Font = _rowBoldFont,
+                        ForeColor = r.StateColor,
+                        BackColor = Color.Transparent,
+                        AutoSize = true
+                    };
+                    int stateWidth = lblState.PreferredWidth;
+                    var lblName = new Label
+                    {
+                        Text = r.Label,
+                        Font = _rowFont,
+                        ForeColor = TextPrimary,
+                        BackColor = Color.Transparent,
+                        AutoSize = false,
+                        AutoEllipsis = true,
+                        Location = new Point(padX, y),
+                        Size = new Size(Math.Max(60, width - padX * 2 - stateWidth - 10), 20)
+                    };
+                    lblState.Location = new Point(width - padX - stateWidth, y);
+
+                    Controls.Add(lblName);
+                    Controls.Add(lblState);
+                    y += 22;
+                }
+            }
+            else
+            {
+                var lblEmpty = new Label
+                {
+                    Text = "-",
+                    Font = _rowFont,
+                    ForeColor = StateSkippedColor,
+                    BackColor = Color.Transparent,
+                    AutoSize = true,
+                    Location = new Point(padX, y)
+                };
+                Controls.Add(lblEmpty);
+                y += 22;
+            }
+
+            ClientSize = new Size(width, y + 10);
+
+            WireMouseEvents(this);
+            foreach (Control c in Controls)
+            {
+                WireMouseEvents(c);
+            }
+
+            Rectangle wa = Screen.PrimaryScreen != null
+                ? Screen.PrimaryScreen.WorkingArea
+                : new Rectangle(0, 0, 1280, 720);
+            Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12);
+        }
+
+        private void WireMouseEvents(Control ctrl)
+        {
+            ctrl.MouseEnter += (s, e) => _dismissTimer.Stop();
+            ctrl.MouseLeave += (s, e) =>
+            {
+                if (!IsDisposed && !ClientRectangle.Contains(PointToClient(Cursor.Position)))
+                {
+                    _dismissTimer.Start();
+                }
+            };
+            ctrl.MouseClick += (s, e) => Close();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            _dismissTimer.Start();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (var pen = new Pen(BorderColor, 1f))
+            {
+                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { _dismissTimer.Stop(); _dismissTimer.Dispose(); } catch { }
+                try { _headerFont.Dispose(); } catch { }
+                try { _summaryFont.Dispose(); } catch { }
+                try { _rowFont.Dispose(); } catch { }
+                try { _rowBoldFont.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     internal sealed class BlackScreenContext : ApplicationContext
     {
         private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -2137,6 +2585,8 @@ namespace BlackScreenTool
         private volatile bool _isBlackedOut = false;
         private bool _rebuildingForms = false;
         private bool _cleanedUp = false;
+        private HashSet<string> _activeExcludedDevices = null;
+        private StatusPopupForm _statusPopup = null;
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private long _enteredMs = 0;
 
@@ -2241,6 +2691,7 @@ namespace BlackScreenTool
                 ContextMenuStrip = _trayMenu,
                 Visible = true
             };
+            _trayIcon.MouseClick += OnTrayIconMouseClick;
 
             _messageWindow = new AppMessageWindow(OnHotkeyPressed, OnDisplayTurnedOn);
 
@@ -2426,6 +2877,9 @@ namespace BlackScreenTool
             }
 
             _blackForms.AddRange(newForms);
+            _activeExcludedDevices = excludedDevices != null
+                ? new HashSet<string>(excludedDevices, StringComparer.OrdinalIgnoreCase)
+                : null;
             _isBlackedOut = true;
             _enteredByAutoIdle = triggeredByAutoIdle;
             _enteredInPassthrough = usePassthrough;
@@ -2483,6 +2937,7 @@ namespace BlackScreenTool
 
             if (!_isBlackedOut) return;
             _isBlackedOut = false;
+            _activeExcludedDevices = null;
             _enteredByAutoIdle = false;
             _enteredInPassthrough = false;
             _wakeWatchTimer.Stop();
@@ -2767,6 +3222,9 @@ namespace BlackScreenTool
                     var oldForms = new List<Form>(_blackForms);
                     _blackForms.Clear();
                     _blackForms.AddRange(newForms);
+                    _activeExcludedDevices = excluded != null
+                        ? new HashSet<string>(excluded, StringComparer.OrdinalIgnoreCase)
+                        : null;
                     CloseFormsList(oldForms);
                 }
             }
@@ -3296,6 +3754,121 @@ namespace BlackScreenTool
             }
         }
 
+        private void OnTrayIconMouseClick(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || _cleanedUp) return;
+
+            if (_statusPopup != null && !_statusPopup.IsDisposed)
+            {
+                _statusPopup.Close();
+                _statusPopup = null;
+                return;
+            }
+
+            var displayInfos = DisplayTopologyHelper.GetActiveDisplayInfos();
+            bool wmiDimmed;
+            HashSet<string> ddcDimmed;
+            _brightness.GetDimmedSnapshot(out wmiDimmed, out ddcDimmed);
+
+            var rows = new List<StatusPopupForm.MonitorRowData>();
+            int index = 1;
+            NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref NativeMethods.RECT rect, IntPtr data) =>
+            {
+                string devName = string.Empty;
+                var mi = new NativeMethods.MONITORINFOEX();
+                mi.cbSize = Marshal.SizeOf(typeof(NativeMethods.MONITORINFOEX));
+                if (NativeMethods.GetMonitorInfo(hMon, ref mi) && !string.IsNullOrEmpty(mi.szDevice))
+                {
+                    devName = mi.szDevice;
+                }
+
+                DisplayInfo info = null;
+                if (!string.IsNullOrEmpty(devName))
+                {
+                    displayInfos.TryGetValue(devName, out info);
+                }
+
+                DisplayKind kind = info != null ? info.Kind : DisplayKind.Other;
+                string kindText = FormatDisplayKind(kind);
+                string friendly = (info != null && !string.IsNullOrEmpty(info.FriendlyName))
+                    ? info.FriendlyName
+                    : (string.IsNullOrEmpty(devName) ? kindText : devName);
+
+                bool isSkipped = _isBlackedOut && _activeExcludedDevices != null &&
+                                 !string.IsNullOrEmpty(devName) && _activeExcludedDevices.Contains(devName);
+
+                string stateText;
+                Color stateColor;
+                if (!_isBlackedOut)
+                {
+                    stateText = Strings.MonStateActive;
+                    stateColor = Color.FromArgb(88, 196, 130);
+                }
+                else if (isSkipped)
+                {
+                    stateText = Strings.MonStateSkipped;
+                    stateColor = Color.FromArgb(150, 158, 172);
+                }
+                else
+                {
+                    string dimSuffix = string.Empty;
+                    if (kind == DisplayKind.Internal && wmiDimmed)
+                        dimSuffix = " (WMI 0)";
+                    else if (!string.IsNullOrEmpty(devName) && ddcDimmed != null && ddcDimmed.Contains(devName))
+                        dimSuffix = " (DDC 0)";
+
+                    if (_enteredInPassthrough)
+                    {
+                        stateText = Strings.MonStatePassthrough + dimSuffix;
+                        stateColor = Color.FromArgb(100, 180, 255);
+                    }
+                    else
+                    {
+                        stateText = Strings.MonStateBlackedOut + dimSuffix;
+                        stateColor = Color.FromArgb(255, 168, 76);
+                    }
+                }
+
+                rows.Add(new StatusPopupForm.MonitorRowData
+                {
+                    Label = index + ". " + friendly + " [" + kindText + "]",
+                    StateText = stateText,
+                    StateColor = stateColor
+                });
+                index++;
+                return true;
+            }, IntPtr.Zero);
+
+            string hk = HotkeyFormatter.Format(_hotkeyModifiers, _hotkeyKey);
+            _statusPopup = new StatusPopupForm(
+                _isBlackedOut,
+                _enteredInPassthrough,
+                hk,
+                _keepAwakeEnabled,
+                _idleMinutes,
+                _physicalMonitorsOnly,
+                _hideCursorPassthroughEnabled,
+                rows);
+            _statusPopup.FormClosed += (s, args) =>
+            {
+                if (_statusPopup == s) _statusPopup = null;
+            };
+            _statusPopup.Show();
+        }
+
+        private static string FormatDisplayKind(DisplayKind kind)
+        {
+            switch (kind)
+            {
+                case DisplayKind.Internal: return Strings.KindInternal;
+                case DisplayKind.Wired: return Strings.KindWired;
+                case DisplayKind.Miracast: return Strings.KindMiracast;
+                case DisplayKind.Virtual: return Strings.KindVirtual;
+                case DisplayKind.Rdp: return Strings.KindRdp;
+                default: return Strings.KindOther;
+            }
+        }
+
         private void UpdateTrayLabels()
         {
             string hk = HotkeyFormatter.Format(_hotkeyModifiers, _hotkeyKey);
@@ -3527,6 +4100,16 @@ namespace BlackScreenTool
             _cleanedUp = true;
 
             try { ExitBlackScreen(); } catch { }
+            try
+            {
+                if (_statusPopup != null && !_statusPopup.IsDisposed)
+                {
+                    _statusPopup.Close();
+                    _statusPopup.Dispose();
+                }
+                _statusPopup = null;
+            }
+            catch { }
 
             SystemEvents.SessionEnding -= OnSessionEnding;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
